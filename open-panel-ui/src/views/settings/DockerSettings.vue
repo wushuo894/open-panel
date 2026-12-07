@@ -17,13 +17,64 @@ const cleanupPreview = ref(null)
 const cleanupSelectedImageIds = ref([])
 const dockerClock = ref(Date.now())
 const dockerOverviewLoadedAt = ref(Date.now())
+const dockerSearch = ref('')
+const dockerSort = ref('name_asc')
+const dockerSortOptions = [
+  { title: '名称 A → Z', value: 'name_asc' },
+  { title: '名称 Z → A', value: 'name_desc' },
+  { title: '运行状态优先', value: 'state' },
+  { title: '运行时间最长', value: 'uptime_desc' },
+  { title: '运行时间最短', value: 'uptime_asc' }
+]
 let dockerTimer
 let dockerClockTimer
 
 const dockerJobRunning = computed(() => ['queued', 'running', 'cancelling'].includes(dockerJob.value?.status))
 const dockerUpdates = computed(() => dockerOverview.value.containers.filter(container => container.updateAvailable).length)
-const sortedDockerContainers = computed(() => [...dockerOverview.value.containers]
-  .sort((left, right) => Number(Boolean(right.updateAvailable)) - Number(Boolean(left.updateAvailable))))
+const dockerStateRank = state => ({ running: 0, restarting: 1, paused: 2, created: 3, exited: 4, dead: 5 }[state] ?? 6)
+const filteredDockerContainers = computed(() => {
+  const keyword = String(dockerSearch.value || '').trim().toLowerCase()
+  const list = keyword
+    ? dockerOverview.value.containers.filter(container => [
+        container.name,
+        container.image,
+        container.state,
+        container.status,
+        dockerStateLabel(container.state)
+      ].some(field => String(field || '').toLowerCase().includes(keyword)))
+    : [...dockerOverview.value.containers]
+
+  const compareName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN', { numeric: true, sensitivity: 'base' })
+  return list.sort((left, right) => {
+    const updateDiff = Number(Boolean(right.updateAvailable)) - Number(Boolean(left.updateAvailable))
+    if (updateDiff !== 0) return updateDiff
+    switch (dockerSort.value) {
+      case 'name_desc':
+        return compareName(right, left)
+      case 'state': {
+        const diff = dockerStateRank(left.state) - dockerStateRank(right.state)
+        return diff !== 0 ? diff : compareName(left, right)
+      }
+      case 'uptime_desc': {
+        const leftRunning = left.state === 'running' ? 1 : 0
+        const rightRunning = right.state === 'running' ? 1 : 0
+        if (leftRunning !== rightRunning) return rightRunning - leftRunning
+        const diff = containerUptime(right) - containerUptime(left)
+        return diff !== 0 ? diff : compareName(left, right)
+      }
+      case 'uptime_asc': {
+        const leftRunning = left.state === 'running' ? 1 : 0
+        const rightRunning = right.state === 'running' ? 1 : 0
+        if (leftRunning !== rightRunning) return rightRunning - leftRunning
+        const diff = containerUptime(left) - containerUptime(right)
+        return diff !== 0 ? diff : compareName(left, right)
+      }
+      case 'name_asc':
+      default:
+        return compareName(left, right)
+    }
+  })
+})
 const cleanupSelectedImages = computed(() => {
   const selected = new Set(cleanupSelectedImageIds.value)
   return (cleanupPreview.value?.images || []).filter(image => selected.has(image.cleanupTarget || image.id))
@@ -321,19 +372,55 @@ function formatLogTime(timestamp) {
     </div>
 
     <div class="docker-summary">
-      <span><strong>{{ dockerOverview.containers.length }}</strong><small>容器</small></span>
-      <span><strong>{{ dockerUpdates }}</strong><small>可更新</small></span>
-      <span><strong>{{ dockerOverview.containers.filter(item => item.state === 'running').length }}</strong><small>运行中</small></span>
+      <div class="summary-stat">
+        <strong>{{ dockerOverview.containers.length }}</strong>
+        <small>容器总数</small>
+      </div>
+      <div class="summary-stat" :class="{ 'is-running': dockerOverview.containers.some(item => item.state === 'running') }">
+        <strong>{{ dockerOverview.containers.filter(item => item.state === 'running').length }}</strong>
+        <small>运行中</small>
+      </div>
+      <div class="summary-stat" :class="{ 'is-warn': dockerUpdates > 0 }">
+        <strong>{{ dockerUpdates }}</strong>
+        <small>可更新</small>
+      </div>
     </div>
 
-    <div v-if="dockerOverview.containers.length" class="docker-list">
+    <div v-if="dockerOverview.containers.length" class="docker-toolbar">
+      <v-text-field
+        v-model="dockerSearch"
+        class="docker-search-field"
+        placeholder="搜索容器名称、镜像或状态..."
+        prepend-inner-icon="mdi-magnify"
+        density="compact"
+        clearable
+        hide-details
+      />
+      <v-select
+        v-model="dockerSort"
+        class="docker-sort-field"
+        :items="dockerSortOptions"
+        prepend-inner-icon="mdi-sort-variant"
+        density="compact"
+        hide-details
+      />
+    </div>
+
+    <div v-if="filteredDockerContainers.length" class="docker-list">
       <article
-        v-for="container in sortedDockerContainers"
+        v-for="container in filteredDockerContainers"
         :key="container.id"
         class="docker-row"
-        :class="{ 'docker-row--updating': containerIsUpdating(container) }"
+        :class="{
+          'docker-row--running': container.state === 'running',
+          'docker-row--updating': containerIsUpdating(container)
+        }"
       >
         <div class="docker-card-head">
+          <span class="docker-avatar" :class="{ active: container.state === 'running', error: !!container.checkError }" aria-hidden="true">
+            <v-icon icon="mdi-docker" size="20" />
+            <span class="docker-dot" />
+          </span>
           <div class="docker-copy">
             <strong>{{ container.name }}</strong>
             <small class="docker-image" :title="container.image">{{ container.image || '未知镜像' }}</small>
@@ -347,7 +434,7 @@ function formatLogTime(timestamp) {
         </div>
 
         <div class="docker-card-meta" :class="{ 'docker-error': container.checkError }">
-          <v-icon :icon="containerIsUpdating(container) ? 'mdi-sync' : container.state === 'running' ? 'mdi-clock-outline' : 'mdi-information-outline'" size="15" />
+          <v-icon :icon="containerIsUpdating(container) ? 'mdi-sync' : container.state === 'running' ? 'mdi-clock-outline' : 'mdi-information-outline'" size="14" />
           <span v-if="containerIsUpdating(container)">{{ dockerPhaseLabel(dockerJob.phase) }}</span>
           <span v-else-if="container.state === 'running'">已运行 {{ formatDuration(containerUptime(container)) }}</span>
           <span v-else>{{ dockerStateLabel(container.state) }} · {{ container.status }}</span>
@@ -368,56 +455,67 @@ function formatLogTime(timestamp) {
           ><v-icon icon="mdi-stop-circle-outline" /><v-tooltip activator="parent">停止更新</v-tooltip></v-btn>
         </div>
         <div v-else class="docker-controls">
-          <v-btn icon="mdi-file-code-outline" size="small" variant="text" aria-label="查看 Docker Compose" @click="showDockerCompose(container)">
-            <v-icon icon="mdi-file-code-outline" /><v-tooltip activator="parent">查看 docker-compose.yaml</v-tooltip>
-          </v-btn>
+          <button type="button" class="compose-pill" @click="showDockerCompose(container)">
+            <v-icon icon="mdi-file-code-outline" size="15" />
+            <span>Compose</span>
+          </button>
           <span class="docker-control-spacer" />
-          <template v-if="!container.self">
+          <div class="docker-action-group">
+            <template v-if="!container.self">
+              <v-btn
+                v-if="containerIsActive(container)"
+                icon="mdi-stop"
+                size="small"
+                variant="text"
+                color="error"
+                class="ctrl-btn"
+                aria-label="停止容器"
+                :loading="dockerAction === `${container.id}:stop`"
+                :disabled="dockerJobRunning || !!dockerAction"
+                @click="runDockerAction(container, 'stop')"
+              ><v-icon icon="mdi-stop" size="17" /><v-tooltip activator="parent">停止容器</v-tooltip></v-btn>
+              <v-btn
+                v-else
+                icon="mdi-play"
+                size="small"
+                variant="text"
+                color="success"
+                class="ctrl-btn"
+                aria-label="启动容器"
+                :loading="dockerAction === `${container.id}:start`"
+                :disabled="dockerJobRunning || !!dockerAction"
+                @click="runDockerAction(container, 'start')"
+              ><v-icon icon="mdi-play" size="17" /><v-tooltip activator="parent">启动容器</v-tooltip></v-btn>
+              <v-btn
+                icon="mdi-restart"
+                size="small"
+                variant="text"
+                class="ctrl-btn"
+                aria-label="重启容器"
+                :loading="dockerAction === `${container.id}:restart`"
+                :disabled="!containerIsActive(container) || dockerJobRunning || !!dockerAction"
+                @click="runDockerAction(container, 'restart')"
+              ><v-icon icon="mdi-restart" size="17" /><v-tooltip activator="parent">重启容器</v-tooltip></v-btn>
+            </template>
             <v-btn
-              v-if="containerIsActive(container)"
-              icon="mdi-stop"
+              v-if="container.updatable"
+              icon="mdi-cloud-download-outline"
               size="small"
               variant="text"
-              color="error"
-              aria-label="停止容器"
-              :loading="dockerAction === `${container.id}:stop`"
+              :color="container.updateAvailable ? 'warning' : undefined"
+              class="ctrl-btn"
+              aria-label="更新容器"
               :disabled="dockerJobRunning || !!dockerAction"
-              @click="runDockerAction(container, 'stop')"
-            ><v-icon icon="mdi-stop" /><v-tooltip activator="parent">停止容器</v-tooltip></v-btn>
-            <v-btn
-              v-else
-              icon="mdi-play"
-              size="small"
-              variant="text"
-              color="success"
-              aria-label="启动容器"
-              :loading="dockerAction === `${container.id}:start`"
-              :disabled="dockerJobRunning || !!dockerAction"
-              @click="runDockerAction(container, 'start')"
-            ><v-icon icon="mdi-play" /><v-tooltip activator="parent">启动容器</v-tooltip></v-btn>
-            <v-btn
-              icon="mdi-restart"
-              size="small"
-              variant="text"
-              color="primary"
-              aria-label="重启容器"
-              :loading="dockerAction === `${container.id}:restart`"
-              :disabled="!containerIsActive(container) || dockerJobRunning || !!dockerAction"
-              @click="runDockerAction(container, 'restart')"
-            ><v-icon icon="mdi-restart" /><v-tooltip activator="parent">重启容器</v-tooltip></v-btn>
-          </template>
-          <v-btn
-            v-if="container.updatable"
-            icon="mdi-cloud-download-outline"
-            size="small"
-            variant="text"
-            color="secondary"
-            aria-label="更新容器"
-            :disabled="dockerJobRunning || !!dockerAction"
-            @click="startDockerUpdate(container)"
-          ><v-icon icon="mdi-cloud-download-outline" /><v-tooltip activator="parent">更新容器</v-tooltip></v-btn>
+              @click="startDockerUpdate(container)"
+            ><v-icon icon="mdi-cloud-download-outline" size="17" /><v-tooltip activator="parent">更新容器</v-tooltip></v-btn>
+          </div>
         </div>
       </article>
+    </div>
+    <div v-else-if="dockerOverview.containers.length" class="docker-empty">
+      <v-icon icon="mdi-magnify-close" size="32" />
+      <span>没有匹配“{{ dockerSearch }}”的容器</span>
+      <v-btn variant="text" size="small" @click="dockerSearch = ''">清除搜索</v-btn>
     </div>
     <div v-else class="docker-empty">
       <v-icon icon="mdi-package-variant-closed" size="32" />
@@ -539,35 +637,160 @@ function formatLogTime(timestamp) {
 .section-heading h2 { margin: 0; font-size: 1.08rem; letter-spacing: 0; }
 .section-heading p { margin: 5px 0 0; color: rgba(var(--v-theme-on-surface),.56); font-size: .84rem; }
 .action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.docker-summary { display: flex; gap: 28px; margin-bottom: 18px; }
-.docker-summary > span { display: grid; min-width: 72px; }
-.docker-summary strong { font-size: 1.5rem; line-height: 1.1; }
-.docker-summary small { margin-top: 5px; color: rgba(var(--v-theme-on-surface),.56); font-size: .75rem; }
-.docker-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 10px; }
-.docker-row { display: flex; min-width: 0; min-height: 142px; flex-direction: column; padding: 13px 14px 10px; border: 1px solid rgba(var(--v-theme-on-surface),.11); border-radius: 8px; background: rgb(var(--v-theme-surface)); transition: border-color .18s ease, background-color .18s ease; }
-.docker-row:hover { border-color: rgba(var(--v-theme-primary),.3); }
-.docker-row--updating { border-color: rgba(var(--v-theme-primary),.52); background: rgba(var(--v-theme-primary),.035); }
-.docker-card-head { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; min-width: 0; gap: 10px; }
-.docker-copy { display: grid; min-width: 0; line-height: 1.25; }
+.docker-summary { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.summary-stat {
+  display: grid;
+  min-width: 108px;
+  padding: 11px 16px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .1);
+  border-radius: 14px;
+  background: transparent;
+}
+.summary-stat strong { font-size: 1.48rem; line-height: 1.1; font-weight: 740; font-variant-numeric: tabular-nums; }
+.summary-stat small { margin-top: 4px; color: rgba(var(--v-theme-on-surface), .56); font-size: .74rem; }
+.summary-stat.is-running strong { color: #10b981; }
+.summary-stat.is-warn strong { color: #f59e0b; }
+.docker-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.docker-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 12px; }
+.docker-row {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 148px;
+  flex-direction: column;
+  padding: 16px 16px 12px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .11);
+  border-radius: 16px;
+  background: transparent;
+  transition: transform .2s cubic-bezier(.22, 1, .36, 1), border-color .2s ease, background-color .2s ease, box-shadow .2s ease;
+}
+.docker-row:hover {
+  transform: translateY(-2px);
+  border-color: rgba(var(--v-theme-on-surface), .24);
+  background: rgba(var(--v-theme-surface), .24);
+  box-shadow: 0 12px 28px rgba(10, 16, 28, .08);
+}
+.docker-row--updating {
+  border-color: rgba(14, 165, 233, .48);
+  background: rgba(14, 165, 233, .06);
+}
+.docker-card-head {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+}
+.docker-avatar {
+  position: relative;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid rgba(var(--v-theme-on-surface), .1);
+  border-radius: 11px;
+  background: rgba(var(--v-theme-on-surface), .05);
+  color: rgba(var(--v-theme-on-surface), .58);
+}
+.docker-avatar.active {
+  border-color: rgba(14, 165, 233, .26);
+  background: rgba(14, 165, 233, .1);
+  color: #0ea5e9;
+}
+.docker-avatar.error {
+  border-color: rgba(var(--v-theme-error), .3);
+  background: rgba(var(--v-theme-error), .1);
+  color: rgb(var(--v-theme-error));
+}
+.docker-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid rgb(var(--v-theme-surface));
+  border-radius: 50%;
+  background: rgba(var(--v-theme-on-surface), .36);
+}
+.docker-avatar.active .docker-dot {
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, .65);
+}
+.docker-avatar.error .docker-dot {
+  background: rgb(var(--v-theme-error));
+}
+.docker-copy { display: grid; min-width: 0; gap: 3px; line-height: 1.25; }
 .docker-copy strong, .docker-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docker-copy strong { font-size: .98rem; font-weight: 700; }
-.docker-copy small, .docker-task-head small { margin-top: 3px; color: rgba(var(--v-theme-on-surface),.58); font-size: .76rem; }
-.docker-image { font-size: .8rem !important; }
-.docker-row--updating .docker-copy strong { color: rgb(var(--v-theme-primary)); }
+.docker-copy strong { font-size: .96rem; font-weight: 700; letter-spacing: -.01em; }
+.docker-copy small, .docker-task-head small { color: rgba(var(--v-theme-on-surface), .56); font-size: .74rem; }
+.docker-image { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .74rem !important; }
+.docker-row--updating .docker-copy strong { color: #0ea5e9; }
 .docker-card-badges { display: flex; align-self: start; align-items: center; flex: 0 0 auto; gap: 4px; white-space: nowrap; }
-.docker-card-meta { display: flex; min-width: 0; align-items: center; gap: 5px; overflow: hidden; margin-top: 9px; color: rgba(var(--v-theme-on-surface),.58); font-size: .73rem; white-space: nowrap; }
-.docker-card-meta > .v-icon { flex: 0 0 auto; }
+.docker-card-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  margin-top: 12px;
+  color: rgba(var(--v-theme-on-surface), .58);
+  font-size: .74rem;
+  white-space: nowrap;
+}
+.docker-card-meta > .v-icon { flex: 0 0 auto; opacity: .78; }
 .docker-card-meta.docker-error { color: rgb(var(--v-theme-error)); }
 .docker-note { overflow: hidden; text-overflow: ellipsis; }
 .docker-note::before { margin-inline: 2px 7px; color: rgba(var(--v-theme-on-surface),.28); content: '·'; }
-.docker-row--updating .docker-card-meta > .v-icon { color: rgb(var(--v-theme-primary)); animation: docker-spin 1.1s linear infinite; }
-.docker-card-progress { display: grid; grid-template-columns: minmax(0,1fr) 32px; align-items: center; gap: 4px 8px; margin-top: auto; padding-top: 9px; }
+.docker-row--updating .docker-card-meta > .v-icon { color: #0ea5e9; animation: docker-spin 1.1s linear infinite; }
+.docker-card-progress { display: grid; grid-template-columns: minmax(0,1fr) 32px; align-items: center; gap: 4px 8px; margin-top: auto; padding-top: 10px; }
 .docker-card-progress > div { display: flex; justify-content: space-between; color: rgba(var(--v-theme-on-surface),.62); font-size: .72rem; font-variant-numeric: tabular-nums; }
 .docker-card-progress > .v-progress-linear { grid-column: 1; }
 .docker-card-progress > .v-btn { grid-column: 2; grid-row: 1 / 3; }
-.docker-controls { display: flex; min-height: 34px; align-items: center; gap: 1px; margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(var(--v-theme-on-surface),.08); }
+.docker-controls {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(var(--v-theme-on-surface), .09);
+}
+.compose-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .11);
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), .72);
+  font-size: .74rem;
+  font-weight: 560;
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease, color .16s ease;
+}
+.compose-pill:hover {
+  border-color: rgba(var(--v-theme-on-surface), .24);
+  background: rgba(var(--v-theme-on-surface), .06);
+  color: rgb(var(--v-theme-on-surface));
+}
 .docker-control-spacer { flex: 1; }
-.docker-controls .v-btn { width: 32px; height: 32px; }
+.docker-action-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.docker-controls .ctrl-btn {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 999px !important;
+}
 @keyframes docker-spin { to { transform: rotate(360deg); } }
 .docker-empty { display: grid; min-height: 180px; place-items: center; align-content: center; gap: 10px; color: rgba(var(--v-theme-on-surface),.52); }
 .docker-task-section { display: grid; gap: 14px; }
@@ -598,6 +821,9 @@ function formatLogTime(timestamp) {
 .cleanup-empty { display: grid; min-height: 120px; place-items: center; align-content: center; gap: 9px; color: rgba(var(--v-theme-on-surface),.54); }
 @media (max-width: 820px) {
   .docker-list { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .docker-toolbar { grid-template-columns: 1fr; }
 }
 @media (max-width: 540px) {
   .section-heading { align-items: flex-start; flex-direction: column; }

@@ -324,10 +324,11 @@ function removeEngine(engine) {
 .section-heading h2 { margin: 0; font-size: 1.08rem; letter-spacing: 0; }
 .section-heading p { margin: 5px 0 0; color: rgba(var(--v-theme-on-surface),.56); font-size: .84rem; }
 .editable-list { display: grid; gap: 10px; }
-.editable-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px; border: 1px solid rgba(var(--v-theme-on-surface),.1); border-radius: 8px; background: rgb(var(--v-theme-surface)); }
+.editable-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px; border: 1px solid rgba(var(--v-theme-on-surface),.1); border-radius: 10px; background: rgba(var(--v-theme-surface), .42); }
 .editable-row > :first-child { flex: 0 1 190px; }
 .editable-row > :nth-child(2) { flex: 0 1 190px; }
 .editable-row > :nth-child(3) { flex: 1 1 280px; }
+.editable-row > .v-switch { flex: 0 0 auto; white-space: nowrap; }
 .group-editor-list { display: grid; }
 .group-editor { padding-block: 20px; border-top: 1px solid rgba(var(--v-theme-on-surface),.1); }
 .group-editor:last-child { border-bottom: 1px solid rgba(var(--v-theme-on-surface),.1); }
@@ -343,7 +344,7 @@ function removeEngine(engine) {
 .scan-progress-head > div { display: grid; gap: 3px; }
 .scan-progress span { color: rgba(var(--v-theme-on-surface),.58); }
 .scan-results { display: grid; gap: 8px; margin-top: 18px; }
-.scan-result { display: flex; align-items: center; min-width: 0; gap: 10px; padding: 11px 12px; border: 1px solid rgba(var(--v-theme-on-surface),.1); border-radius: 8px; background: rgb(var(--v-theme-surface)); cursor: pointer; }
+.scan-result { display: flex; align-items: center; min-width: 0; gap: 10px; padding: 11px 12px; border: 1px solid rgba(var(--v-theme-on-surface),.1); border-radius: 10px; background: rgba(var(--v-theme-surface), .42); cursor: pointer; }
 .scan-result > .v-selection-control { flex: 0 0 auto; }
 .scan-icon { position: relative; display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; overflow: hidden; border-radius: 7px; background: rgb(var(--v-theme-secondary)); color: #1a211d; }
 .scan-icon img { position: absolute; z-index: 1; width: 28px; height: 28px; object-fit: contain; }
