@@ -136,18 +136,19 @@ public class DockerUpdateService {
             for (ImageCleanupTarget target : targets) {
                 try {
                     docker.removeImageCmd(target.removalReference()).withForce(true).withNoPrune(true).exec();
-                    if (target.tagOnly()) {
-                        removedTags++;
-                    } else {
-                        deletedImages++;
-                        spaceReclaimed += target.image().getSize() == null ? 0 : target.image().getSize();
-                    }
                 } catch (Exception | LinkageError exception) {
                     skippedImages++;
                     LOGGER.warn("清理镜像目标 {} 失败: {}", target.removalReference(), safeMessage(exception));
+                    continue;
+                }
+                invalidateStagedImage(docker, target);
+                if (target.tagOnly()) {
+                    removedTags++;
+                } else {
+                    deletedImages++;
+                    spaceReclaimed += target.image().getSize() == null ? 0 : target.image().getSize();
                 }
             }
-            if (deletedImages > 0 || removedTags > 0) clearImageUpdateCache();
             return new DockerUpdateModels.ImageCleanupResult()
                     .setDeletedImages(deletedImages)
                     .setRemovedTags(removedTags)
@@ -208,11 +209,15 @@ public class DockerUpdateService {
         return imageCleanupTargets(containers, images).stream().map(this::unusedImage).toList();
     }
 
-    private void clearImageUpdateCache() {
-        stagedImages.clear();
-        checkedImages.clear();
-        imageCheckErrors.clear();
-        remoteImageDigests.clear();
+    /**
+     * 保留远端检查结果，只让已删除镜像对应的本地暂存记录失效。
+     */
+    private void invalidateStagedImage(DockerClient docker, ImageCleanupTarget target) {
+        String imageId = target.image().getId();
+        if (stagedImages.values().stream().noneMatch(staged -> sameImage(staged.newImageId(), imageId))) return;
+        // 更新按镜像 ID 复用暂存内容，镜像仍在时可重新打上所需的标签。
+        if (target.tagOnly() && sameImage(imageId, inspectImageId(docker, imageId))) return;
+        stagedImages.values().removeIf(staged -> sameImage(staged.newImageId(), imageId));
     }
 
     private DockerUpdateModels.UnusedImage unusedImage(ImageCleanupTarget target) {

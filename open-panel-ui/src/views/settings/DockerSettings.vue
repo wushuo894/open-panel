@@ -203,7 +203,7 @@ async function cleanupDockerImages() {
     if (result.removedTags) cleanupSummary.push(`已移除 ${result.removedTags} 个冗余标签`)
     if (result.skippedImages) cleanupSummary.push(`${result.skippedImages} 个目标已跳过`)
     emit('message', cleanupSummary.length ? cleanupSummary.join('，') : '没有可清理的镜像或标签')
-    dockerJob.value = null
+    // 刷新容器状态，同时保留当前的检查任务和日志。
     await loadDockerOverview()
   } catch (requestError) {
     emit('error', requestError.message)
