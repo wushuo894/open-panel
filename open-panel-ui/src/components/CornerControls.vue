@@ -103,17 +103,43 @@ const networkItem = computed(() => items.find(item => item.value === appState.ne
 }
 .corner-controls {
   display: flex;
-  gap: 8px;
-  padding: 6px;
-  border: 1px solid rgba(255,255,255,.24);
-  border-radius: 8px;
-  background: rgba(20,24,25,.65);
-  color: #fff;
-  box-shadow: 0 8px 24px rgba(0,0,0,.18);
-  backdrop-filter: blur(14px);
-  transition: opacity .2s ease, transform .2s ease;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .15);
+  border-radius: 999px;
+  background: rgba(var(--v-theme-surface), .66);
+  color: rgb(var(--v-theme-on-surface));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.26),
+    0 10px 28px rgba(0,0,0,.18);
+  backdrop-filter: blur(18px) saturate(160%);
+  transition: opacity .22s ease, transform .22s cubic-bezier(.22, 1, .36, 1), border-color .2s ease, background-color .2s ease;
 }
-.corner-controls :deep(.v-btn) { color: currentColor; }
+.corner-controls:hover {
+  border-color: rgba(var(--v-theme-on-surface), .26);
+  background: rgba(var(--v-theme-surface), .84);
+}
+.corner-hotspot.editing .corner-controls {
+  border-color: rgba(var(--v-theme-primary), .65);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.2),
+    0 0 0 2px rgba(var(--v-theme-primary), .2),
+    0 10px 28px rgba(0,0,0,.22);
+}
+.corner-controls :deep(.v-btn) {
+  color: currentColor;
+  border-radius: 999px !important;
+  transition: background-color .16s ease, transform .16s ease;
+}
+.corner-controls :deep(.v-btn .v-btn__overlay),
+.corner-controls :deep(.v-btn .v-btn__underlay) {
+  border-radius: 999px !important;
+}
+.corner-controls :deep(.v-btn:hover) {
+  background: rgba(var(--v-theme-on-surface), .1);
+  transform: scale(1.06);
+}
 @media (hover: hover) and (pointer: fine) {
   .corner-hotspot.hover-only .corner-controls { opacity: 0; pointer-events: none; transform: translateY(-6px); }
   .corner-hotspot.hover-only:hover .corner-controls,

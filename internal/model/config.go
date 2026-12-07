@@ -160,7 +160,7 @@ func NewDefaultSite() *Site {
 		Background:        "",
 		BackgroundOverlay: 0.20,
 		Theme:             "system",
-		ThemeColor:        "#d8f257",
+		ThemeColor:        "#10b981",
 	}
 }
 

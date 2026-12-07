@@ -332,10 +332,10 @@ function removeEngine(engine) {
 .group-editor { padding-block: 20px; border-top: 1px solid rgba(var(--v-theme-on-surface),.1); }
 .group-editor:last-child { border-bottom: 1px solid rgba(var(--v-theme-on-surface),.1); }
 .group-editor-head { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 14px; }
-.group-fields { display: grid; grid-template-columns: minmax(150px,.8fr) minmax(150px,.8fr) minmax(210px,1fr); gap: 12px; }
-.group-actions { display: flex; align-items: center; gap: 2px; }
+.group-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr); align-items: center; gap: 12px; min-width: 0; }
+.group-actions { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
 .dialog-form { display: grid; gap: 4px; padding-top: 20px !important; }
-.scan-controls { display: grid; grid-template-columns: minmax(190px, .7fr) minmax(360px, 1.5fr) auto; align-items: start; gap: 16px; }
+.scan-controls { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr) auto; align-items: start; gap: 16px; }
 .range-control { padding-top: 8px; }
 .range-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: -6px; }
 .scan-progress { display: grid; gap: 11px; margin-top: 18px; }
@@ -358,13 +358,15 @@ function removeEngine(engine) {
 .scan-results-selection strong { font-size: .86rem; white-space: nowrap; }
 .scan-results-group { min-width: 0; }
 .scan-results-dialog-content .scan-results { max-height: min(56svh, 560px); overflow-y: auto; margin-top: 0; padding-right: 2px; }
+@media (max-width: 1120px) {
+  .group-editor-head { grid-template-columns: 1fr; gap: 10px; }
+  .group-actions { justify-content: flex-end; }
+  .scan-controls { grid-template-columns: 1fr; }
+}
 @media (max-width: 820px) {
   .editable-row { align-items: stretch; flex-wrap: wrap; }
   .editable-row > :first-child, .editable-row > :nth-child(2), .editable-row > :nth-child(3) { flex: 1 1 220px; }
-  .scan-controls { grid-template-columns: 1fr; }
-  .group-editor-head { grid-template-columns: 1fr; }
   .group-fields { grid-template-columns: 1fr; }
-  .group-actions { justify-content: flex-end; }
 }
 @media (max-width: 540px) {
   .section-heading { align-items: flex-start; flex-direction: column; }

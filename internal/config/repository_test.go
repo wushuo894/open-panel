@@ -61,7 +61,7 @@ func TestRepositoryLegacySchemaMigration(t *testing.T) {
 	if cfg.Site.BackgroundOverlay != 0.20 {
 		t.Fatalf("expected migrated overlay 0.20, got %v", cfg.Site.BackgroundOverlay)
 	}
-	if cfg.Site.ThemeColor != "#d8f257" {
+	if cfg.Site.ThemeColor != "#10b981" {
 		t.Fatalf("expected fallback themeColor, got %q", cfg.Site.ThemeColor)
 	}
 	if cfg.Page.GroupLayout != "sections" {

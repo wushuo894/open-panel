@@ -1,5 +1,25 @@
+<script>
+import { reactive } from 'vue'
+
+const touchPreview = reactive({
+  active: false,
+  groupId: '',
+  cardId: '',
+  position: 'before',
+  atEnd: false
+})
+
+function resetTouchPreview() {
+  touchPreview.active = false
+  touchPreview.groupId = ''
+  touchPreview.cardId = ''
+  touchPreview.position = 'before'
+  touchPreview.atEnd = false
+}
+</script>
+
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../lib/api'
 import { appUrl } from '../lib/paths'
 import { appState } from '../stores/app'
@@ -25,9 +45,298 @@ const dropTargetCardId = ref('')
 const dropPosition = ref('before')
 const dropPreviewAtEnd = ref(false)
 
+const isEndPlaceholder = computed(() =>
+  dropPreviewAtEnd.value || (touchPreview.active && touchPreview.groupId === props.group.id && touchPreview.atEnd)
+)
+
+function isBeforePlaceholder(cardId) {
+  return (dropTargetCardId.value === cardId && dropPosition.value === 'before') ||
+    (touchPreview.active && touchPreview.groupId === props.group.id && touchPreview.cardId === cardId && touchPreview.position === 'before')
+}
+
+function isAfterPlaceholder(cardId) {
+  return (dropTargetCardId.value === cardId && dropPosition.value === 'after') ||
+    (touchPreview.active && touchPreview.groupId === props.group.id && touchPreview.cardId === cardId && touchPreview.position === 'after')
+}
+
+// --- 触控拖拽排序（支持同组与跨分组、长按防误触、边缘自动滚动） ---
+let touchTimer = null
+let touchState = null
+let autoScrollFrame = 0
+
+function onCardTouchStart(event, card) {
+  if (!props.editing || event.touches.length !== 1) return
+  if (event.target?.closest?.('.card-remove')) return
+  const touch = event.touches[0]
+  const cardEl = event.currentTarget
+  const rect = cardEl.getBoundingClientRect()
+
+  cleanupTouchDrag(false)
+  touchState = {
+    card,
+    cardEl,
+    active: false,
+    startX: touch.clientX,
+    startY: touch.clientY,
+    lastX: touch.clientX,
+    lastY: touch.clientY,
+    offsetX: touch.clientX - rect.left,
+    offsetY: touch.clientY - rect.top,
+    width: rect.width,
+    height: rect.height,
+    ghost: null
+  }
+
+  window.addEventListener('touchmove', onWindowTouchMove, { passive: false })
+  window.addEventListener('touchend', onWindowTouchEnd, { passive: true })
+  window.addEventListener('touchcancel', onWindowTouchCancel, { passive: true })
+
+  touchTimer = setTimeout(() => {
+    if (!touchState) return
+    activateTouchDrag()
+  }, 160)
+}
+
+function activateTouchDrag() {
+  if (!touchState || touchState.active) return
+  touchState.active = true
+  touchPreview.active = true
+  navigator.vibrate?.(15)
+
+  const ghost = touchState.cardEl.cloneNode(true)
+  ghost.classList.add('touch-drag-ghost')
+  ghost.classList.remove('dragging')
+  ghost.style.width = `${touchState.width}px`
+  ghost.style.height = `${touchState.height}px`
+  ghost.style.left = '0px'
+  ghost.style.top = '0px'
+  ghost.style.transform = `translate3d(${touchState.lastX - touchState.offsetX}px, ${touchState.lastY - touchState.offsetY}px, 0) scale(1.03)`
+  document.body.appendChild(ghost)
+  touchState.ghost = ghost
+
+  emit('drag-start', touchState.card)
+  updateTouchTarget(touchState.lastX, touchState.lastY)
+  startAutoScroll()
+}
+
+function onWindowTouchMove(event) {
+  if (!touchState || event.touches.length !== 1) return
+  const touch = event.touches[0]
+  touchState.lastX = touch.clientX
+  touchState.lastY = touch.clientY
+
+  if (!touchState.active) {
+    const dx = Math.abs(touch.clientX - touchState.startX)
+    const dy = Math.abs(touch.clientY - touchState.startY)
+    if (dx > 8 || dy > 8) {
+      cleanupTouchDrag(false)
+    }
+    return
+  }
+
+  event.preventDefault()
+  if (touchState.ghost) {
+    touchState.ghost.style.transform = `translate3d(${touch.clientX - touchState.offsetX}px, ${touch.clientY - touchState.offsetY}px, 0) scale(1.03)`
+  }
+  updateTouchTarget(touch.clientX, touch.clientY)
+}
+
+function updateTouchTarget(clientX, clientY) {
+  if (!touchState?.active) return
+  const elements = document.elementsFromPoint(clientX, clientY)
+  let hitCard = null
+  let hitGrid = null
+
+  for (const el of elements) {
+    if (touchState.ghost && (el === touchState.ghost || touchState.ghost.contains(el))) continue
+    if (!hitCard) {
+      const cardEl = el.closest?.('.nav-card[data-card-id]')
+      if (cardEl && cardEl.dataset.cardId !== touchState.card.id) {
+        hitCard = cardEl
+      }
+    }
+    if (!hitGrid) {
+      const gridEl = el.closest?.('.card-grid[data-group-id]')
+      if (gridEl) hitGrid = gridEl
+    }
+    if (hitCard && hitGrid) break
+  }
+
+  if (hitCard) {
+    const rect = hitCard.getBoundingClientRect()
+    const grid = hitCard.parentElement
+    const columnCount = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1
+    const after = columnCount === 1
+      ? clientY > rect.top + rect.height / 2
+      : clientX > rect.left + rect.width / 2
+    touchPreview.groupId = hitCard.dataset.groupId || hitGrid?.dataset.groupId || ''
+    touchPreview.cardId = hitCard.dataset.cardId || ''
+    touchPreview.position = after ? 'after' : 'before'
+    touchPreview.atEnd = false
+    return
+  }
+
+  if (hitGrid) {
+    touchPreview.groupId = hitGrid.dataset.groupId || ''
+    touchPreview.cardId = ''
+    touchPreview.atEnd = true
+    return
+  }
+
+  touchPreview.groupId = ''
+  touchPreview.cardId = ''
+  touchPreview.atEnd = false
+}
+
+function startAutoScroll() {
+  cancelAnimationFrame(autoScrollFrame)
+  const step = () => {
+    if (!touchState?.active) return
+    const edge = 72
+    const vh = window.innerHeight
+    let delta = 0
+    if (touchState.lastY < edge) {
+      delta = -Math.ceil(((edge - touchState.lastY) / edge) * 14)
+    } else if (touchState.lastY > vh - edge) {
+      delta = Math.ceil(((touchState.lastY - (vh - edge)) / edge) * 14)
+    }
+    if (delta !== 0) {
+      window.scrollBy(0, delta)
+      updateTouchTarget(touchState.lastX, touchState.lastY)
+    }
+    autoScrollFrame = requestAnimationFrame(step)
+  }
+  autoScrollFrame = requestAnimationFrame(step)
+}
+
+function onWindowTouchEnd() {
+  cleanupTouchDrag(true)
+}
+
+function onWindowTouchCancel() {
+  cleanupTouchDrag(false)
+}
+
+function cleanupTouchDrag(commitDrop) {
+  if (touchTimer) {
+    clearTimeout(touchTimer)
+    touchTimer = null
+  }
+  cancelAnimationFrame(autoScrollFrame)
+  autoScrollFrame = 0
+  window.removeEventListener('touchmove', onWindowTouchMove)
+  window.removeEventListener('touchend', onWindowTouchEnd)
+  window.removeEventListener('touchcancel', onWindowTouchCancel)
+
+  if (!touchState) return
+  const wasActive = touchState.active
+  if (touchState.ghost) {
+    touchState.ghost.remove()
+  }
+  const targetGroupId = touchPreview.groupId
+  const targetCardId = touchPreview.cardId
+  const targetPos = touchPreview.position
+  const targetAtEnd = touchPreview.atEnd
+
+  touchState = null
+  resetTouchPreview()
+
+  if (!wasActive) return
+  if (commitDrop && targetGroupId) {
+    if (targetCardId) {
+      emit('drop-card', { groupId: targetGroupId, cardId: targetCardId, position: targetPos })
+    } else if (targetAtEnd) {
+      emit('drop-group', targetGroupId)
+    } else {
+      emit('drag-end')
+    }
+  } else {
+    emit('drag-end')
+  }
+}
+
+onBeforeUnmount(() => cleanupTouchDrag(false))
+
 watch(() => props.draggedCardId, value => {
   if (!value) clearDropPreview()
 })
+
+function cardAccentColor(card) {
+  if (card.type === 'system') {
+    switch (card.system?.metric) {
+      case 'cpu': return '#38bdf8'
+      case 'memory': return '#a78bfa'
+      case 'network': return '#34d399'
+      case 'storage': return '#fbbf24'
+      default: return '#60a5fa'
+    }
+  }
+  if (card.type === 'docker') return '#38bdf8'
+  if (card.type === 'service') {
+    switch ((card.service?.serviceType || '').toLowerCase()) {
+      case 'emby': return '#4ade80'
+      case 'qbit': return '#60a5fa'
+      case 'ani-rss': return '#f472b6'
+      case 'openlist': return '#818cf8'
+      default: return '#2dd4bf'
+    }
+  }
+  const icon = String(card.icon || '').toLowerCase()
+  const title = String(card.title || '').toLowerCase()
+  if (icon.includes('youtube') || title.includes('youtube')) return '#f87171'
+  if (icon.includes('television') || title.includes('哔哩') || title.includes('bilibili')) return '#fb7185'
+  if (icon.includes('robot') || title.includes('chatgpt') || title.includes('openai')) return '#34d399'
+  if (icon.includes('cloud') || title.includes('cloudflare')) return '#fb923c'
+  if (icon.includes('github') || title.includes('github')) return '#e2e8f0'
+  if (icon.includes('alpha-z') || title.includes('知乎')) return '#3b82f6'
+  if (icon.includes('email') || icon.includes('mail') || title.includes('邮箱')) return '#38bdf8'
+  if (icon.includes('forum') || title.includes('贴吧')) return '#60a5fa'
+  if (icon.includes('docker')) return '#38bdf8'
+  if (icon.includes('music') || icon.includes('spotify')) return '#4ade80'
+  if (icon.includes('movie') || icon.includes('video')) return '#c084fc'
+  return '#cbd5e1'
+}
+
+function handleCardPointerMove(event) {
+  const el = event.currentTarget
+  const rect = el.getBoundingClientRect()
+  el.style.setProperty('--mx', `${event.clientX - rect.left}px`)
+  el.style.setProperty('--my', `${event.clientY - rect.top}px`)
+}
+
+function systemMeterPercent(card) {
+  const status = props.statuses[card.id]
+  if (!status || status.online === false) return null
+  switch (card.system?.metric) {
+    case 'cpu':
+    case 'overview':
+      return Math.min(100, Math.max(0, Number(status.cpuPercent ?? 0)))
+    case 'memory':
+      if (!status.memoryTotal) return null
+      return Math.min(100, Math.max(0, (status.memoryUsed / status.memoryTotal) * 100))
+    case 'storage':
+      if (!status.diskTotal) return null
+      return Math.min(100, Math.max(0, (status.diskUsed / status.diskTotal) * 100))
+    default:
+      return null
+  }
+}
+
+function networkSplitPercent(card) {
+  const status = props.statuses[card.id]
+  if (!status || status.online === false || card.system?.metric !== 'network') return null
+  const recv = Number(status.networkReceived || 0)
+  const sent = Number(status.networkSent || 0)
+  const total = recv + sent
+  if (total <= 0) return 50
+  return Math.min(92, Math.max(8, Math.round((recv / total) * 100)))
+}
+
+function meterTone(percent) {
+  if (percent >= 85) return 'high'
+  if (percent >= 60) return 'mid'
+  return 'low'
+}
 
 function handleCardClick(card) {
   if (!props.editing) open(card)
@@ -218,8 +527,9 @@ async function controlDocker(card, action) {
 <template>
   <section class="group-section" :class="{ cover, editing, 'group-disabled': editing && !group.enabled }">
     <header v-if="!hideHeader" class="group-header">
-      <v-icon :icon="group.icon" size="20" />
+      <span class="group-icon-badge"><v-icon :icon="group.icon" size="18" /></span>
       <h2>{{ group.title }}</h2>
+      <span class="group-header-line" aria-hidden="true" />
       <v-btn
         v-if="appState.auth.authenticated"
         icon="mdi-plus"
@@ -234,14 +544,19 @@ async function controlDocker(card, action) {
     </header>
     <div
       class="card-grid"
-      :class="{ 'icon-grid': group.displayMode === 'icon', centered, 'editing-grid': editing }"
+      :data-group-id="group.id"
+      :class="{
+        'icon-grid': group.displayMode === 'icon',
+        centered,
+        'editing-grid': editing
+      }"
       @dragover.prevent.self="previewGroupEnd"
       @dragleave="leaveDropArea"
       @drop="dropIntoGroup"
     >
       <template v-for="card in cards" :key="card.id">
         <div
-          v-if="dropTargetCardId === card.id && dropPosition === 'before'"
+          v-if="isBeforePlaceholder(card.id)"
           class="card-drop-placeholder"
           :class="{ 'icon-only': group.displayMode === 'icon' }"
           aria-hidden="true"
@@ -250,6 +565,9 @@ async function controlDocker(card, action) {
         />
         <div
           class="nav-card"
+          :data-card-id="card.id"
+          :data-group-id="group.id"
+          :style="{ '--card-accent': cardAccentColor(card) }"
           :class="{
             'icon-only': group.displayMode === 'icon',
             'docker-card': card.type === 'docker',
@@ -261,6 +579,8 @@ async function controlDocker(card, action) {
           :tabindex="!editing && card.type !== 'system' && cardUrl(card) ? 0 : undefined"
           :draggable="editing"
           @click="handleCardClick(card)"
+          @pointermove="handleCardPointerMove"
+          @touchstart.passive="onCardTouchStart($event, card)"
           @contextmenu.prevent.stop="showContextMenu($event, card)"
           @keydown.enter.self="handleCardClick(card)"
           @dragstart="startDrag($event, card)"
@@ -268,9 +588,9 @@ async function controlDocker(card, action) {
           @dragover.prevent.stop="previewCardDrop($event, card)"
           @drop.stop="dropOnCard(card)"
         >
-        <span class="card-icon" :class="{ frameless: card.iconFrameless }">
+        <span class="card-icon" :class="{ frameless: card.iconFrameless, 'is-glyph': !card.iconUrl }">
           <img v-if="card.iconUrl" :src="appUrl(card.iconUrl)" alt="" />
-          <v-icon v-else :icon="cardIcon(card)" size="27" />
+          <v-icon v-else :icon="cardIcon(card)" size="26" />
         </span>
         <span v-if="group.displayMode !== 'icon'" class="card-copy">
           <strong>{{ card.title }}</strong>
@@ -278,6 +598,27 @@ async function controlDocker(card, action) {
           <small v-if="card.type === 'system' && statuses[card.id]" class="metric">
             {{ systemMetric(card) }}
           </small>
+          <span
+            v-if="card.type === 'system' && systemMeterPercent(card) !== null"
+            class="system-meter"
+            aria-hidden="true"
+          >
+            <span
+              class="system-meter-fill"
+              :class="meterTone(systemMeterPercent(card))"
+              :style="{ width: `${Math.max(4, Math.round(systemMeterPercent(card)))}%` }"
+            />
+          </span>
+          <span
+            v-else-if="card.type === 'system' && networkSplitPercent(card) !== null"
+            class="system-meter network-meter"
+            aria-hidden="true"
+          >
+            <span
+              class="system-meter-fill network-rx"
+              :style="{ width: `${networkSplitPercent(card)}%` }"
+            />
+          </span>
           <small v-else-if="card.type === 'service' && serviceMetric(card)" class="metric">
             {{ serviceMetric(card) }}
           </small>
@@ -285,6 +626,13 @@ async function controlDocker(card, action) {
             {{ dockerUptime(card) }}
           </small>
         </span>
+        <v-icon
+          v-if="!editing && group.displayMode !== 'icon' && card.type !== 'system' && cardUrl(card)"
+          icon="mdi-arrow-top-right"
+          size="15"
+          class="card-open-arrow"
+          aria-hidden="true"
+        />
         <span v-if="!editing && statuses[card.id] && card.type !== 'system'" class="state-dot" :class="{ online: statuses[card.id].online }" :title="statuses[card.id].status" />
         <span v-if="!editing && card.type === 'docker' && appState.auth.authenticated && group.displayMode !== 'icon'" class="docker-actions" @click.stop @keydown.stop>
           <v-tooltip v-for="action in dockerActions(card)" :key="action.value" :text="action.title" location="top">
@@ -328,11 +676,12 @@ async function controlDocker(card, action) {
           :title="`删除${card.title}`"
           @click.stop="emit('remove-card', card)"
           @mousedown.stop
+          @touchstart.stop
         />
         <v-tooltip v-if="group.displayMode === 'icon' && !editing" activator="parent" location="bottom">{{ card.title }}</v-tooltip>
         </div>
         <div
-          v-if="dropTargetCardId === card.id && dropPosition === 'after'"
+          v-if="isAfterPlaceholder(card.id)"
           class="card-drop-placeholder"
           :class="{ 'icon-only': group.displayMode === 'icon' }"
           aria-hidden="true"
@@ -341,7 +690,7 @@ async function controlDocker(card, action) {
         />
       </template>
       <div
-        v-if="dropPreviewAtEnd"
+        v-if="isEndPlaceholder"
         class="card-drop-placeholder"
         :class="{ 'icon-only': group.displayMode === 'icon' }"
         aria-hidden="true"
@@ -421,87 +770,311 @@ async function controlDocker(card, action) {
 </template>
 
 <style scoped>
-.group-section { padding-block: 20px 26px; }
+.group-section { padding-block: 22px 28px; }
 .group-section.cover { color: white; text-shadow: 0 1px 8px rgba(0,0,0,.32); }
-.group-header { display: flex; align-items: center; gap: 9px; margin-bottom: 13px; }
-.group-header h2 { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: 0; }
-.group-add { margin-left: auto; opacity: 0; pointer-events: none; transform: scale(.82); transition: opacity .16s ease, transform .16s ease; }
+.group-header { display: flex; align-items: center; gap: 10px; margin-bottom: 15px; }
+.group-icon-badge {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 9px;
+  background: rgba(var(--v-theme-surface), .24);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16);
+}
+.group-header h2 { margin: 0; font-size: 1.04rem; font-weight: 700; letter-spacing: .01em; }
+.group-header-line {
+  flex: 1 1 auto;
+  height: 1px;
+  margin-left: 4px;
+  background: linear-gradient(90deg, currentColor, transparent 85%);
+  opacity: .16;
+}
+.group-add { margin-left: 4px; opacity: 0; pointer-events: none; transform: scale(.82); transition: opacity .16s ease, transform .16s ease; }
 .group-section:hover .group-add, .group-add:focus-visible { opacity: 1; pointer-events: auto; transform: scale(1); }
 .group-section.editing .group-add { opacity: 1; pointer-events: auto; transform: none; }
 .group-disabled .group-header { opacity: .58; }
-.hidden-label { padding: 2px 6px; border-radius: 4px; background: rgba(var(--v-theme-on-surface), .1); color: currentColor; opacity: .62; font-size: .7rem; }
-.card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.card-grid.icon-grid { grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); }
+.hidden-label { padding: 2px 7px; border-radius: 999px; background: rgba(var(--v-theme-on-surface), .12); color: currentColor; opacity: .7; font-size: .7rem; }
+.card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.card-grid.icon-grid { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 12px; }
 .card-grid.centered { grid-template-columns: repeat(auto-fit, minmax(220px, 270px)); justify-content: center; }
-.card-grid.centered.icon-grid { grid-template-columns: repeat(auto-fit, 68px); }
+.card-grid.centered.icon-grid { grid-template-columns: repeat(auto-fit, 70px); }
 .nav-card {
   position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
-  height: 86px;
-  gap: 13px;
-  padding: 14px;
-  border: 1px solid rgba(var(--v-theme-on-surface), .09);
-  border-radius: var(--surface-radius, 8px);
-  background: rgba(var(--v-theme-surface), var(--surface-opacity, .72));
+  height: 92px;
+  gap: 14px;
+  padding: 14px 16px;
+  overflow: hidden;
+  border: 1px solid rgba(var(--v-theme-on-surface), .11);
+  border-radius: var(--surface-radius, 14px);
+  background: rgba(var(--v-theme-surface), var(--surface-opacity, .74));
   color: rgb(var(--v-theme-on-surface));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.24),
+    0 6px 20px rgba(10, 16, 14, .09);
   cursor: pointer;
   text-align: left;
   user-select: none;
   -webkit-user-select: none;
-  backdrop-filter: blur(14px);
-  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+  backdrop-filter: blur(20px) saturate(165%);
+  transition: transform .24s cubic-bezier(.22, 1, .36, 1), border-color .22s ease, box-shadow .24s ease, background-color .22s ease;
 }
-.cover .nav-card { border-color: rgba(255,255,255,.22); background: rgba(21,26,25,var(--surface-opacity,.72)); color: white; }
-.nav-card:hover { transform: translateY(-2px); border-color: rgba(var(--v-theme-primary), .28); box-shadow: 0 9px 26px rgba(17,24,20,.12); }
+/* 鼠标追踪微光层（柔和半透明冰白微光） */
+.nav-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, .12), transparent 66%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .26s ease;
+}
+/* 底部悬停极细流光边线 */
+.nav-card::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .62), transparent);
+  opacity: 0;
+  transform: scaleX(.35);
+  pointer-events: none;
+  transition: opacity .24s ease, transform .28s cubic-bezier(.22, 1, .36, 1);
+}
+.nav-card:hover::before { opacity: 1; }
+.nav-card:hover:not(.not-clickable)::after { opacity: .88; transform: scaleX(1); }
+.cover .nav-card {
+  border-color: transparent;
+  background: transparent;
+  color: rgba(var(--v-theme-surface), .84);
+  backdrop-filter: none;
+  box-shadow: none;
+  -webkit-text-stroke: .3px rgba(var(--v-theme-on-surface), .2);
+  paint-order: stroke fill;
+  text-shadow: 0 0 1px rgba(var(--v-theme-on-surface), .32), 0 1px 6px rgba(var(--v-theme-on-surface), .22);
+}
+.cover .nav-card::before,
+.cover .nav-card::after {
+  display: none;
+}
+.cover .nav-card:hover,
+.cover .nav-card:hover:not(.not-clickable),
+.cover .nav-card:active:not(.not-clickable),
+.cover .nav-card.not-clickable:hover {
+  transform: none;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.cover .nav-card:hover:not(.not-clickable) .card-icon,
+.cover .nav-card:hover:not(.not-clickable) .card-icon.is-glyph {
+  transform: none;
+  border-color: transparent;
+  background: transparent;
+  color: rgba(var(--v-theme-surface), .84);
+  box-shadow: none;
+}
+.cover .card-open-arrow { display: none; }
+.cover .card-icon.is-glyph {
+  border-color: transparent;
+  background: transparent;
+  color: rgba(var(--v-theme-surface), .84);
+  box-shadow: none;
+}
+.cover .card-open-arrow { color: rgba(var(--v-theme-surface), .86); }
+.nav-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(var(--v-theme-on-surface), .24);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.32),
+    0 16px 36px rgba(10, 16, 14, .18);
+}
+.nav-card:active:not(.not-clickable) {
+  transform: translateY(-1px) scale(.985);
+}
+.card-open-arrow {
+  position: absolute;
+  right: 11px;
+  bottom: 10px;
+  opacity: 0;
+  transform: translate(-3px, 3px);
+  color: rgba(var(--v-theme-on-surface), .76);
+  pointer-events: none;
+  transition: opacity .2s ease, transform .22s cubic-bezier(.22, 1, .36, 1);
+}
+.docker-card .card-open-arrow { display: none; }
+.nav-card:hover .card-open-arrow {
+  opacity: .78;
+  transform: translate(0, 0);
+}
+.system-meter {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(var(--v-theme-on-surface), .12);
+}
+.cover .system-meter {
+  background: rgba(var(--v-theme-surface), .2);
+  box-shadow: 0 0 0 1px rgba(var(--v-theme-on-surface), .24);
+}
+.system-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width .45s cubic-bezier(.22, 1, .36, 1);
+}
+.system-meter-fill.low {
+  background: linear-gradient(90deg, #34d399, #22d3ee);
+}
+.system-meter-fill.mid {
+  background: linear-gradient(90deg, #fbbf24, #f97316);
+}
+.system-meter-fill.high {
+  background: linear-gradient(90deg, #f97316, #ef4444);
+}
+.network-meter {
+  background: rgba(167, 139, 250, .42);
+}
+.system-meter-fill.network-rx {
+  background: linear-gradient(90deg, #38bdf8, #2dd4bf);
+}
 .nav-card[role="link"], .nav-card[role="link"] * { cursor: pointer; }
 .nav-card:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
 .nav-card.not-clickable { cursor: default; opacity: 1; }
-.nav-card.not-clickable:hover { transform: none; border-color: rgba(var(--v-theme-on-surface), .09); box-shadow: none; }
-.cover .nav-card.not-clickable:hover { border-color: rgba(255,255,255,.22); }
-.nav-card.icon-only { justify-content: center; height: 68px; padding: 8px; }
+.nav-card.not-clickable:hover { transform: none; border-color: rgba(var(--v-theme-on-surface), .1); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 4px 16px rgba(12, 18, 16, .08); }
+.cover .nav-card.not-clickable:hover { border-color: transparent !important; box-shadow: none !important; }
+.nav-card.icon-only { justify-content: center; height: 70px; padding: 8px; }
 .nav-card.card-hidden { opacity: .55; border-style: dashed; }
 .nav-card.dragging { opacity: .35; }
-.editing-grid .nav-card { cursor: grab; transform-origin: 50% 65%; animation: card-sort-wiggle .18s ease-in-out infinite alternate; }
+.editing-grid .nav-card {
+  cursor: grab;
+  transform-origin: 50% 65%;
+  -webkit-touch-callout: none;
+  animation: card-sort-wiggle .18s ease-in-out infinite alternate;
+}
+:global(.touch-drag-ghost) {
+  position: fixed !important;
+  z-index: 9999 !important;
+  margin: 0 !important;
+  opacity: .92 !important;
+  pointer-events: none !important;
+  animation: none !important;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, .38), 0 0 0 1px rgba(var(--v-theme-primary), .55) !important;
+  will-change: transform;
+}
 .editing-grid .nav-card:nth-child(2n) { animation-direction: alternate-reverse; animation-delay: -.09s; }
 .editing-grid .nav-card.dragging { animation: none; transform: none; }
-.card-drop-placeholder { min-width: 0; height: 86px; border: 2px dashed rgba(var(--v-theme-primary), .62); border-radius: var(--surface-radius, 8px); background: rgba(var(--v-theme-primary), .1); box-shadow: inset 0 0 0 1px rgba(var(--v-theme-primary), .08); }
-.cover .card-drop-placeholder { border-color: rgba(233,255,112,.68); background: rgba(233,255,112,.1); box-shadow: inset 0 0 0 1px rgba(233,255,112,.08); }
-.card-drop-placeholder.icon-only { width: 68px; height: 68px; }
+.card-drop-placeholder { min-width: 0; height: 88px; border: 2px dashed rgba(var(--v-theme-primary), .62); border-radius: var(--surface-radius, 12px); background: rgba(var(--v-theme-primary), .1); box-shadow: inset 0 0 0 1px rgba(var(--v-theme-primary), .08); }
+.cover .card-drop-placeholder { border-color: rgba(var(--v-theme-primary), .68); background: rgba(var(--v-theme-primary), .12); box-shadow: inset 0 0 0 1px rgba(var(--v-theme-primary), .1); }
+.card-drop-placeholder.icon-only { width: 70px; height: 70px; }
 .card-remove { position: absolute; z-index: 3; top: 3px; right: 3px; color: rgba(var(--v-theme-on-surface), .58); background: rgba(var(--v-theme-surface), .7); }
-.cover .card-remove { color: rgba(255,255,255,.86); background: rgba(18,22,21,.48); }
+.cover .card-remove { color: rgba(var(--v-theme-on-surface), .82); background: rgba(var(--v-theme-surface), .62); }
 .card-remove:hover { color: rgb(var(--v-theme-error)); }
-.add-card-tile { display: flex; align-items: center; justify-content: center; min-width: 0; height: 86px; gap: 7px; padding: 12px; border: 1px dashed rgba(var(--v-theme-on-surface), .28); border-radius: var(--surface-radius, 8px); background: rgba(var(--v-theme-surface), .38); color: currentColor; cursor: pointer; }
-.icon-grid .add-card-tile { width: 68px; height: 68px; padding: 6px; }
+.add-card-tile { display: flex; align-items: center; justify-content: center; min-width: 0; height: 88px; gap: 7px; padding: 12px; border: 1px dashed rgba(var(--v-theme-on-surface), .28); border-radius: var(--surface-radius, 12px); background: rgba(var(--v-theme-surface), .38); color: currentColor; cursor: pointer; backdrop-filter: blur(12px); transition: border-color .18s ease, background-color .18s ease; }
+.icon-grid .add-card-tile { width: 70px; height: 70px; padding: 6px; }
 .icon-grid .add-card-tile span { display: none; }
-.cover .add-card-tile { border-color: rgba(255,255,255,.35); background: rgba(21,26,25,.38); }
+.cover .add-card-tile { border-color: rgba(var(--v-theme-on-surface), .3); background: rgba(var(--v-theme-surface), .38); }
 .add-card-tile:hover { border-color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-surface), .58); }
-/* 使用不透明底色，避免图标背景在深色卡片上混色发灰。 */
-.card-icon { display: grid; flex: 0 0 46px; width: 46px; height: 46px; place-items: center; overflow: hidden; border: 1px solid rgba(255,255,255,.42); border-radius: 8px; background: #fff; color: #1a211d; backdrop-filter: blur(8px); }
-.cover .card-icon { border-color: rgba(255,255,255,.3); background: #fff; color: #1a211d; }
+/* 自定义图片使用柔和浅底避免深色 PNG 发灰；纯矢量图标采用通透毛玻璃底托融入卡片 */
+.card-icon {
+  display: grid;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.38);
+  border-radius: 13px;
+  background: rgba(255,255,255,.92);
+  color: #1a211d;
+  box-shadow: 0 4px 12px rgba(0,0,0,.1);
+  transition: transform .22s cubic-bezier(.22, 1, .36, 1), box-shadow .22s ease, background-color .22s ease, border-color .22s ease;
+}
+.card-icon.is-glyph {
+  border-color: rgba(var(--v-theme-on-surface), .12);
+  background: rgba(var(--v-theme-on-surface), .07);
+  color: rgba(var(--v-theme-on-surface), .82);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16);
+}
+.nav-card:hover:not(.not-clickable) .card-icon {
+  transform: scale(1.06);
+  box-shadow: 0 6px 16px rgba(0,0,0,.14);
+}
+.nav-card:hover:not(.not-clickable) .card-icon.is-glyph {
+  border-color: rgba(var(--v-theme-on-surface), .22);
+  background: rgba(var(--v-theme-on-surface), .12);
+  color: rgba(var(--v-theme-on-surface), .96);
+}
 .card-icon img { width: 30px; height: 30px; object-fit: contain; }
-.card-icon.frameless { overflow: visible; border-color: transparent; background: transparent; color: currentColor; backdrop-filter: none; }
-.card-icon.frameless img { width: 46px; height: 46px; border-radius: 22%; }
+.card-icon.frameless { overflow: visible; border-color: transparent; background: transparent; color: currentColor; box-shadow: none; }
+.nav-card:hover:not(.not-clickable) .card-icon.frameless { box-shadow: none; }
+.card-icon.frameless img { width: 48px; height: 48px; border-radius: 22%; }
 .card-copy { display: grid; min-width: 0; gap: 3px; }
 .card-copy strong, .card-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-copy strong { font-size: .94rem; letter-spacing: 0; }
-.card-copy small { color: currentColor; opacity: .62; font-size: .76rem; }
-.card-copy .metric { opacity: .82; color: rgb(var(--v-theme-info)); }
-.cover .card-copy .metric { color: #e9ff70; }
-.docker-uptime { padding-right: 54px; color: currentColor !important; opacity: .58 !important; }
-.docker-actions { position: absolute; z-index: 2; right: 5px; bottom: 4px; display: flex; gap: 0; opacity: 0; pointer-events: none; transition: opacity .16s ease; }
-.docker-action-btn { color: rgba(var(--v-theme-on-surface), .62); transition: color .16s ease, background-color .16s ease; }
-.cover .docker-action-btn { color: rgba(255,255,255,.72); }
-.docker-action-btn.action-stop:hover { background: rgba(var(--v-theme-error), .12); color: rgb(var(--v-theme-error)); }
-.docker-action-btn.action-restart:hover { background: rgba(var(--v-theme-warning), .12); color: rgb(var(--v-theme-warning)); }
-.docker-action-btn.action-start:hover { background: rgba(var(--v-theme-success), .12); color: rgb(var(--v-theme-success)); }
+.card-copy strong { font-size: .95rem; font-weight: 650; letter-spacing: 0; }
+.card-copy small { color: currentColor; opacity: .66; font-size: .76rem; }
+.card-copy .metric { opacity: .88; color: currentColor; font-weight: 550; }
+.docker-uptime { padding-right: 54px; color: currentColor !important; opacity: .62 !important; font-weight: 450 !important; }
+.docker-actions {
+  position: absolute;
+  z-index: 2;
+  right: 7px;
+  bottom: 6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(var(--v-theme-surface), .78);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition: opacity .16s ease, transform .16s ease;
+}
+.cover .docker-actions { background: rgba(var(--v-theme-surface), .72); }
+.docker-action-btn { color: rgba(var(--v-theme-on-surface), .68); transition: color .16s ease, background-color .16s ease; }
+.cover .docker-action-btn { color: rgba(var(--v-theme-on-surface), .76); }
+.docker-action-btn.action-stop:hover { background: rgba(var(--v-theme-error), .14); color: rgb(var(--v-theme-error)); }
+.docker-action-btn.action-restart:hover { background: rgba(var(--v-theme-warning), .14); color: rgb(var(--v-theme-warning)); }
+.docker-action-btn.action-start:hover { background: rgba(var(--v-theme-success), .14); color: rgb(var(--v-theme-success)); }
 .docker-menu { position: absolute; right: 3px; bottom: 3px; color: currentColor; opacity: 0; pointer-events: none; transition: opacity .16s ease; }
 .docker-card:hover .docker-actions, .docker-card:focus-within .docker-actions,
-.docker-card:hover .docker-menu, .docker-card:focus-within .docker-menu { opacity: 1; pointer-events: auto; }
-.state-dot { position: absolute; top: 11px; right: 11px; width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--v-theme-error)); }
-.state-dot.online { background: rgb(var(--v-theme-success)); }
-.card-context-menu { padding: 5px; border: 1px solid rgba(var(--v-theme-on-surface), .1); background: rgba(var(--v-theme-surface), .96); box-shadow: 0 12px 34px rgba(15,20,18,.18); user-select: none; -webkit-user-select: none; backdrop-filter: blur(18px); }
+.docker-card:hover .docker-menu, .docker-card:focus-within .docker-menu { opacity: 1; pointer-events: auto; transform: none; }
+.state-dot {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-error));
+  box-shadow: 0 0 0 3px rgba(var(--v-theme-error), .24);
+}
+.state-dot.online {
+  background: rgb(var(--v-theme-success));
+  animation: pulse-ring 2.6s ease-out infinite;
+}
+.card-context-menu {
+  padding: 6px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .12);
+  background: rgba(var(--v-theme-surface), .94);
+  box-shadow: 0 16px 42px rgba(10,16,14,.22);
+  user-select: none;
+  -webkit-user-select: none;
+  backdrop-filter: blur(22px) saturate(160%);
+}
 .context-menu-heading { display: flex; min-width: 0; align-items: center; gap: 9px; padding: 6px 8px 9px; }
 .context-menu-heading > span:last-child { display: grid; min-width: 0; gap: 2px; }
 .context-menu-heading strong, .context-menu-heading small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

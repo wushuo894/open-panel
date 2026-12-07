@@ -9,38 +9,39 @@ export default createVuetify({
       openPanelLight: {
         dark: false,
         colors: {
-          background: '#f4f5f2',
+          background: '#f4f6f8',
           surface: '#ffffff',
-          primary: '#202724',
-          secondary: '#d8f257',
-          accent: '#e9ff70',
-          error: '#c64040',
-          info: '#327c88',
-          success: '#3e8060',
-          warning: '#a56b22'
+          primary: '#161b22',
+          secondary: '#1f2937',
+          accent: '#38bdf8',
+          error: '#dc2626',
+          info: '#0284c7',
+          success: '#16a34a',
+          warning: '#d97706'
         }
       },
       openPanelDark: {
         dark: true,
         colors: {
-          background: '#101418',
-          surface: '#181e22',
-          primary: '#e9ff70',
-          secondary: '#8fa64b',
-          accent: '#e9ff70',
-          error: '#ef767a',
-          info: '#72bdc5',
-          success: '#76b995',
-          warning: '#d6a35c'
+          background: '#0c0f14',
+          surface: '#141921',
+          primary: '#e8edf3',
+          secondary: '#f1f5f9',
+          accent: '#38bdf8',
+          error: '#f87171',
+          info: '#38bdf8',
+          success: '#34d399',
+          warning: '#fbbf24'
         }
       }
     }
   },
   defaults: {
     VBtn: { rounded: 'lg' },
-    VCard: { rounded: 'lg', elevation: 0 },
-    VTextField: { variant: 'outlined', density: 'comfortable' },
-    VSelect: { variant: 'outlined', density: 'comfortable' },
-    VTextarea: { variant: 'outlined', density: 'comfortable' }
+    VCard: { rounded: 'xl', elevation: 0 },
+    VTextField: { variant: 'outlined', density: 'comfortable', rounded: 'lg' },
+    VSelect: { variant: 'outlined', density: 'comfortable', rounded: 'lg' },
+    VTextarea: { variant: 'outlined', density: 'comfortable', rounded: 'lg' },
+    VAlert: { rounded: 'lg' }
   }
 })
