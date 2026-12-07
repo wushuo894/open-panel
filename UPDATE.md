@@ -1,3 +1,2 @@
-- fix(ui): 显示移动端 Docker 更新标签
-- build: 支持 arm64 docker
-- refactor: 修改包名
+- fix(docker): preserve update checks after image cleanup
+- build: 更新依赖
