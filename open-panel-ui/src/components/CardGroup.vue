@@ -858,9 +858,7 @@ async function controlDocker(card, action) {
   color: rgba(var(--v-theme-surface), .84);
   backdrop-filter: none;
   box-shadow: none;
-  -webkit-text-stroke: .3px rgba(var(--v-theme-on-surface), .2);
-  paint-order: stroke fill;
-  text-shadow: 0 0 1px rgba(var(--v-theme-on-surface), .32), 0 1px 6px rgba(var(--v-theme-on-surface), .22);
+  text-shadow: 0 1px 6px rgba(var(--v-theme-on-surface), .28);
 }
 .cover .nav-card::before,
 .cover .nav-card::after {
