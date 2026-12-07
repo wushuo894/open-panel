@@ -22,7 +22,7 @@ const saving = ref(false)
 const message = ref('')
 const error = ref('')
 const dockerAvailable = ref(false)
-const pageEl = ref(null)
+const auroraEl = ref(null)
 
 // 交互式极光背景：阻尼缓动追踪鼠标并动态流转渐变色相
 let targetX = 50
@@ -32,7 +32,7 @@ let currentY = 22
 let auroraFrame = 0
 
 function updateAuroraVars() {
-  const el = pageEl.value
+  const el = auroraEl.value
   if (!el) return
   const hueA = Math.round(192 + (currentX / 100) * 118)
   const hueB = Math.round((hueA + 68 + (currentY / 100) * 32) % 360)
@@ -151,7 +151,6 @@ function logout() {
 
 <template>
   <main
-    ref="pageEl"
     class="settings-page"
     :style="{
       '--control-accent': currentNav?.accent || '#38bdf8',
@@ -159,7 +158,7 @@ function logout() {
     }"
     @pointermove="handleAuroraPointerMove"
   >
-    <div class="settings-aurora" aria-hidden="true" />
+    <div ref="auroraEl" class="settings-aurora" aria-hidden="true" />
     <header class="settings-header">
       <div class="header-inner content-width">
         <v-btn icon="mdi-arrow-left" variant="text" aria-label="返回导航页" @click="router.push('/')">
@@ -225,35 +224,35 @@ function logout() {
         <v-alert v-if="message" type="success" variant="tonal" closable class="mb-4" @click:close="message = ''">{{ message }}</v-alert>
         <v-alert v-if="error" type="error" variant="tonal" closable class="mb-4" @click:close="error = ''">{{ error }}</v-alert>
 
-        <v-window v-model="tab" class="settings-window settings-surface">
-          <v-window-item value="appearance">
+        <div class="settings-window settings-surface">
+          <div v-show="tab === 'appearance'">
             <AppearanceSettings :config="config" @message="showMessage" @error="showError" />
-          </v-window-item>
-          <v-window-item value="content">
+          </div>
+          <div v-show="tab === 'content'">
             <ContentSettings :config="config" @message="showMessage" @error="showError" />
-          </v-window-item>
-          <v-window-item value="docker" eager>
+          </div>
+          <div v-show="tab === 'docker'">
             <DockerSettings
               @availability-change="dockerAvailable = $event"
               @message="showMessage"
               @error="showError"
             />
-          </v-window-item>
-          <v-window-item value="security">
+          </div>
+          <div v-show="tab === 'security'">
             <SecuritySettings :config="config" @error="showError" />
-          </v-window-item>
-          <v-window-item value="data">
+          </div>
+          <div v-show="tab === 'data'">
             <DataSettings @imported="config = $event" @message="showMessage" @error="showError" />
-          </v-window-item>
-          <v-window-item value="about">
+          </div>
+          <div v-show="tab === 'about'">
             <AboutSettings
               :config="config"
               :active="tab === 'about'"
               @message="showMessage"
               @error="showError"
             />
-          </v-window-item>
-        </v-window>
+          </div>
+        </div>
       </section>
     </div>
   </main>
@@ -261,10 +260,6 @@ function logout() {
 
 <style scoped>
 .settings-page {
-  --aurora-x: 50%;
-  --aurora-y: 22%;
-  --aurora-hue-a: 218;
-  --aurora-hue-b: 294;
   --control-accent: #38bdf8;
   --control-accent-2: #818cf8;
   position: relative;
@@ -273,10 +268,15 @@ function logout() {
   background: rgb(var(--v-theme-background));
 }
 .settings-aurora {
+  --aurora-x: 50%;
+  --aurora-y: 22%;
+  --aurora-hue-a: 218;
+  --aurora-hue-b: 294;
   position: fixed;
   z-index: -1;
   inset: 0;
   pointer-events: none;
+  contain: strict;
   background:
     radial-gradient(660px circle at var(--aurora-x) var(--aurora-y), hsla(var(--aurora-hue-a), 90%, 62%, .28), transparent 62%),
     radial-gradient(780px circle at calc(100% - var(--aurora-x)) calc(100% - var(--aurora-y)), hsla(var(--aurora-hue-b), 84%, 60%, .22), transparent 66%),
