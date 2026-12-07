@@ -13,6 +13,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: open-panel-ui/pnpm-lock.yaml
+
+      - name: Build frontend
+        working-directory: open-panel-ui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Sync frontend dist
+        run: |
+          rm -rf web/dist
+          mkdir -p web
+          cp -R open-panel-ui/dist web/dist
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Build test binary
+        run: |
+          version=$(cat VERSION)
+          mkdir -p release
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=${version}-test" -o release/open-panel-linux-amd64 ./cmd/open-panel
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -34,6 +69,7 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile
+          platforms: linux/amd64
           push: true
           tags: |
             wushuo894/open-panel:test

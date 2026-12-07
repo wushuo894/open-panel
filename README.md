@@ -29,11 +29,13 @@ Open Panel 是一个面向家庭服务器和自托管服务的轻量级导航面
 
 ### Docker Compose
 
-Dockerfile 采用多阶段构建（`node:22-alpine` 构建前端 → `golang:1.26-alpine` 静态编译 Go 二进制 → `alpine:3.21` 极简运行镜像）：
+运行镜像基于极简 `alpine:3.21`，直接启动官方预构建镜像：
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
+
+如需本地构建镜像，可先执行 `make release` 编译 `release/open-panel-linux-*` 二进制后再通过 `docker/Dockerfile` 打包。
 
 访问 `http://localhost:57788`。首次点击右上角登录按钮时会进入管理员初始化页面。
 

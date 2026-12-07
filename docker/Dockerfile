@@ -1,32 +1,12 @@
-FROM node:22-alpine AS ui-builder
-WORKDIR /src/open-panel-ui
-RUN corepack enable && corepack prepare pnpm@latest --activate
-COPY open-panel-ui/package.json open-panel-ui/pnpm-lock.yaml open-panel-ui/pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
-COPY open-panel-ui/ ./
-RUN pnpm build
-
-FROM golang:1.26-alpine AS go-builder
+FROM alpine:3.21
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
-ARG VERSION=dev
-WORKDIR /src
-COPY go.mod go.sum VERSION ./
-RUN go mod download
-COPY cmd/ ./cmd/
-COPY internal/ ./internal/
-COPY web/embed.go ./web/embed.go
-COPY --from=ui-builder /src/open-panel-ui/dist ./web/dist
-RUN APP_VERSION=$(cat VERSION 2>/dev/null || echo "${VERSION}") && \
-    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags "-s -w -X main.Version=${APP_VERSION}" -o /out/open-panel ./cmd/open-panel
 
-FROM alpine:3.21
 RUN apk add --no-cache ca-certificates su-exec tzdata
 
 COPY docker/run.sh /run.sh
 COPY docker/exec.sh /exec.sh
-COPY --from=go-builder /out/open-panel /usr/app/open-panel
+COPY release/open-panel-${TARGETOS}-${TARGETARCH} /usr/app/open-panel
 
 WORKDIR /usr/app
 VOLUME ["/config"]

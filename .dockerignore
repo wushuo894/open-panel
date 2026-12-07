@@ -2,7 +2,6 @@
 .idea
 .pnpm-store
 bin
-release
 **/node_modules
 **/dist
 open-panel-docs
