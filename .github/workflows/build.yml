@@ -12,17 +12,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
-      - uses: actions/checkout@v4
-      - name: Get version
+          node-version: '22'
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Build frontend
+        working-directory: open-panel-ui
         run: |
-          mvn -B -ntp -DskipTests package
-          version=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout -f pom.xml)
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Sync frontend dist
+        run: |
+          rm -rf web/dist
+          mkdir -p web
+          cp -R open-panel-ui/dist web/dist
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Build release binaries
+        run: |
+          version=$(cat VERSION)
           echo "version=v$version" >> $GITHUB_ENV
+          mkdir -p release
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=$version" -o release/open-panel-linux-amd64 ./cmd/open-panel
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.Version=$version" -o release/open-panel-linux-arm64 ./cmd/open-panel
+
       - name: Publish release asset
         uses: softprops/action-gh-release@v3
         with:
@@ -31,21 +56,28 @@ jobs:
           tag_name: ${{ env.version }}
           append_body: false
           token: ${{ secrets.GITHUB_TOKEN }}
-          files: open-panel-application/target/open-panel.jar
+          files: |
+            release/open-panel-linux-amd64
+            release/open-panel-linux-arm64
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+
       - name: Log in to Docker Hub
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
+
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
       - uses: docker/build-push-action@v6
         with:
           context: .

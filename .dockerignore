@@ -1,9 +1,10 @@
 .git
 .idea
 .pnpm-store
-**/target/*
-!open-panel-application/target/open-panel.jar
+bin
+release
 **/node_modules
 **/dist
+open-panel-docs
 config
 *.log

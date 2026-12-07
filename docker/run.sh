@@ -17,13 +17,7 @@ terminate() {
 trap terminate TERM INT
 
 while :; do
-  java ${JAVA_OPTS:-} \
-    -XX:+IgnoreUnrecognizedVMOptions \
-    -XX:+UseStringDeduplication \
-    -XX:+UseCompactObjectHeaders \
-    --enable-native-access=ALL-UNNAMED \
-    -Dfile.encoding=UTF-8 \
-    -jar /usr/app/open-panel.jar &
+  /usr/app/open-panel &
   PANEL_PID=$!
   wait "$PANEL_PID"
   EXIT_CODE=$?
