@@ -136,6 +136,9 @@ func (r *Repository) normalize(value *model.PanelConfig) {
 	if value.Page.GroupLayout != "sections" && value.Page.GroupLayout != "tabs" {
 		value.Page.GroupLayout = "sections"
 	}
+	if value.Page.SnowEffect != "auto" && value.Page.SnowEffect != "on" && value.Page.SnowEffect != "off" {
+		value.Page.SnowEffect = "auto"
+	}
 	if value.Page.Banner == nil {
 		value.Page.Banner = defaults.Page.Banner
 	}

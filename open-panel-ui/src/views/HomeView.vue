@@ -6,6 +6,7 @@ import CardEditorDialog from '../components/CardEditorDialog.vue'
 import CardGroup from '../components/CardGroup.vue'
 import CornerControls from '../components/CornerControls.vue'
 import SearchBar from '../components/SearchBar.vue'
+import SnowfallEffect from '../components/SnowfallEffect.vue'
 import { api } from '../lib/api'
 import { appUrl } from '../lib/paths'
 import { applySiteTheme } from '../lib/theme'
@@ -393,6 +394,7 @@ onBeforeUnmount(() => {
     :style="panel ? { '--wallpaper': `url(${pageBackground})`, '--overlay': panel.site.backgroundOverlay, ...surfaceStyle } : undefined"
   >
     <v-progress-linear v-if="appState.loading" indeterminate color="secondary" class="loading" />
+    <SnowfallEffect v-if="panel" :mode="panel.page.snowEffect" />
     <CornerControls
       v-if="panel"
       :hover-only="panel.site.cornerControlsHoverOnly"

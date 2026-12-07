@@ -27,6 +27,7 @@ type Page struct {
 	GroupLayout         string  `json:"groupLayout"`
 	TabsShowAll         bool    `json:"tabsShowAll"`
 	SearchVisible       bool    `json:"searchVisible"`
+	SnowEffect          string  `json:"snowEffect"`
 	SurfaceTransparency float64 `json:"surfaceTransparency"`
 	SurfaceRadius       int     `json:"surfaceRadius"`
 	Banner              *Banner `json:"banner"`
@@ -199,6 +200,7 @@ func NewDefaultPage() *Page {
 		GroupLayout:         "sections",
 		TabsShowAll:         true,
 		SearchVisible:       true,
+		SnowEffect:          "auto",
 		SurfaceTransparency: 0.28,
 		SurfaceRadius:       8,
 		Banner:              NewDefaultBanner(),

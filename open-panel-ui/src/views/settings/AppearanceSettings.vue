@@ -55,6 +55,7 @@ async function uploadBackground(value) {
       <v-select v-model="config.site.theme" label="主题" :items="[{title:'跟随系统',value:'system'},{title:'浅色',value:'light'},{title:'深色',value:'dark'}]" />
       <v-select v-model="config.page.mode" label="页面模式" :items="[{title:'大封面模式',value:'cover'},{title:'列表模式',value:'list'}]" />
       <v-select v-model="config.page.groupLayout" label="卡片组布局" :items="[{title:'纵向分组',value:'sections'},{title:'Tabs 切换',value:'tabs'}]" />
+      <v-select v-model="config.page.snowEffect" label="节日雪花" :items="[{title:'自动（12/1 – 1/1）',value:'auto'},{title:'始终开启',value:'on'},{title:'关闭',value:'off'}]" />
       <div class="site-page-switches">
         <v-switch v-if="config.page.groupLayout === 'tabs'" v-model="config.page.tabsShowAll" label="显示“全部”标签" color="primary" hide-details />
         <v-switch v-model="config.site.cornerControlsHoverOnly" label="右上角按钮仅悬停时显示" color="primary" hide-details />
