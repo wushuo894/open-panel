@@ -645,6 +645,7 @@ async function controlDocker(card, action) {
                 :disabled="Boolean(dockerActionLoading[card.id])"
                 variant="text"
                 size="x-small"
+                rounded="pill"
                 :aria-label="action.title"
                 @click.stop="controlDocker(card, action.value)"
               />
@@ -1043,7 +1044,15 @@ async function controlDocker(card, action) {
   transition: opacity .16s ease, transform .16s ease;
 }
 .cover .docker-actions { background: rgba(var(--v-theme-surface), .72); }
-.docker-action-btn { color: rgba(var(--v-theme-on-surface), .68); transition: color .16s ease, background-color .16s ease; }
+.docker-action-btn {
+  border-radius: 999px !important;
+  color: rgba(var(--v-theme-on-surface), .68);
+  transition: color .16s ease, background-color .16s ease;
+}
+.docker-action-btn :deep(.v-btn__overlay),
+.docker-action-btn :deep(.v-btn__underlay) {
+  border-radius: 999px !important;
+}
 .cover .docker-action-btn { color: rgba(var(--v-theme-on-surface), .76); }
 .docker-action-btn.action-stop:hover { background: rgba(var(--v-theme-error), .14); color: rgb(var(--v-theme-error)); }
 .docker-action-btn.action-restart:hover { background: rgba(var(--v-theme-warning), .14); color: rgb(var(--v-theme-warning)); }
