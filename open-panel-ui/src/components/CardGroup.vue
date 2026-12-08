@@ -819,6 +819,7 @@ async function controlDocker(card, action) {
     inset 0 1px 0 rgba(255,255,255,.24),
     0 6px 20px rgba(10, 16, 14, .09);
   cursor: pointer;
+  line-height: normal;
   text-align: left;
   user-select: none;
   -webkit-user-select: none;
