@@ -586,6 +586,7 @@ onBeforeUnmount(() => {
   background: rgba(var(--v-theme-surface), .58);
   color: rgb(var(--v-theme-on-surface));
   font-size: .8rem;
+  line-height: normal;
   font-weight: 560;
   letter-spacing: .02em;
   backdrop-filter: blur(16px) saturate(155%);
@@ -643,7 +644,7 @@ onBeforeUnmount(() => {
   background: rgba(var(--v-theme-surface), .58);
   color: rgb(var(--v-theme-on-surface));
   font-size: .96rem;
-  line-height: 1.25;
+  line-height: normal;
   font-weight: 600;
   backdrop-filter: blur(14px) saturate(150%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24);
