@@ -820,10 +820,10 @@ function formatLogTime(timestamp) {
 .cleanup-image-row small { color: rgba(var(--v-theme-on-surface),.54); font-size: .73rem; font-variant-numeric: tabular-nums; }
 .cleanup-empty { display: grid; min-height: 120px; place-items: center; align-content: center; gap: 9px; color: rgba(var(--v-theme-on-surface),.54); }
 @media (max-width: 820px) {
-  .docker-list { grid-template-columns: 1fr; }
+  .docker-list { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
-  .docker-toolbar { grid-template-columns: 1fr; }
+  .docker-toolbar { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 540px) {
   .section-heading { align-items: flex-start; flex-direction: column; }

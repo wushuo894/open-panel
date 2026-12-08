@@ -128,9 +128,9 @@ async function uploadBackground(value) {
 .background-upload { display: grid; grid-template-columns: minmax(180px, 320px) 1fr; align-items: center; gap: 18px; margin-bottom: 18px; }
 .background-preview { width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background-color: rgba(var(--v-theme-on-surface),.08); background-position: center; background-size: cover; }
 @media (max-width: 820px) {
-  .form-grid { grid-template-columns: 1fr; }
-  .background-upload { grid-template-columns: 1fr; }
-  .site-page-switches { grid-template-columns: 1fr; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .background-upload { grid-template-columns: minmax(0, 1fr); }
+  .site-page-switches { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 540px) {
   .section-heading { align-items: flex-start; flex-direction: column; }

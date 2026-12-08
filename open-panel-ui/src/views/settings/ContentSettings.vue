@@ -360,19 +360,19 @@ function removeEngine(engine) {
 .scan-results-group { min-width: 0; }
 .scan-results-dialog-content .scan-results { max-height: min(56svh, 560px); overflow-y: auto; margin-top: 0; padding-right: 2px; }
 @media (max-width: 1120px) {
-  .group-editor-head { grid-template-columns: 1fr; gap: 10px; }
+  .group-editor-head { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .group-actions { justify-content: flex-end; }
-  .scan-controls { grid-template-columns: 1fr; }
+  .scan-controls { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 820px) {
   .editable-row { align-items: stretch; flex-wrap: wrap; }
   .editable-row > :first-child, .editable-row > :nth-child(2), .editable-row > :nth-child(3) { flex: 1 1 220px; }
-  .group-fields { grid-template-columns: 1fr; }
+  .group-fields { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 540px) {
   .section-heading { align-items: flex-start; flex-direction: column; }
   .scan-progress-head { align-items: flex-start; flex-direction: column; }
-  .scan-results-toolbar { grid-template-columns: 1fr; }
+  .scan-results-toolbar { grid-template-columns: minmax(0, 1fr); }
   .scan-result { align-items: flex-start; flex-wrap: wrap; }
 }
 </style>

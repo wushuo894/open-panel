@@ -171,13 +171,13 @@ function clearLoginAndRedirect() {
 .password-form { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)) auto; align-items: start; gap: 10px; }
 .username-form { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)) auto; align-items: start; gap: 10px; }
 @media (max-width: 820px) {
-  .form-grid { grid-template-columns: 1fr; }
-  .switch-grid { grid-template-columns: repeat(2, 1fr); }
-  .password-form, .username-form { grid-template-columns: 1fr 1fr; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .switch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .password-form, .username-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 540px) {
   .section-heading { align-items: flex-start; flex-direction: column; }
-  .switch-grid { grid-template-columns: 1fr; }
-  .password-form, .username-form { grid-template-columns: 1fr; }
+  .switch-grid { grid-template-columns: minmax(0, 1fr); }
+  .password-form, .username-form { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
