@@ -138,6 +138,33 @@ function onLongPressTouchEnd() {
 let touchTimer = null
 let touchState = null
 let autoScrollFrame = 0
+let touchMoveFrame = 0
+let lastHitX = -9999
+let lastHitY = -9999
+let gridColumnCache = new WeakMap()
+
+function getGridColumnCount(grid) {
+  if (!grid) return 1
+  if (gridColumnCache.has(grid)) return gridColumnCache.get(grid)
+  const count = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 1
+  gridColumnCache.set(grid, count)
+  return count
+}
+
+function setTouchPreview(groupId, cardId, position, atEnd) {
+  if (
+    touchPreview.groupId === groupId &&
+    touchPreview.cardId === cardId &&
+    touchPreview.position === position &&
+    touchPreview.atEnd === atEnd
+  ) {
+    return
+  }
+  touchPreview.groupId = groupId
+  touchPreview.cardId = cardId
+  touchPreview.position = position
+  touchPreview.atEnd = atEnd
+}
 
 function onCardTouchStart(event, card) {
   if (!props.editing) {
@@ -151,6 +178,9 @@ function onCardTouchStart(event, card) {
   const rect = cardEl.getBoundingClientRect()
 
   cleanupTouchDrag(false)
+  gridColumnCache = new WeakMap()
+  lastHitX = -9999
+  lastHitY = -9999
   touchState = {
     card,
     cardEl,
@@ -194,8 +224,17 @@ function activateTouchDrag() {
   touchState.ghost = ghost
 
   emit('drag-start', touchState.card)
-  updateTouchTarget(touchState.lastX, touchState.lastY)
+  updateTouchTarget(touchState.lastX, touchState.lastY, true)
   startAutoScroll()
+}
+
+function flushTouchMove() {
+  touchMoveFrame = 0
+  if (!touchState?.active) return
+  if (touchState.ghost) {
+    touchState.ghost.style.transform = `translate3d(${touchState.lastX - touchState.offsetX}px, ${touchState.lastY - touchState.offsetY}px, 0) scale(1.03)`
+  }
+  updateTouchTarget(touchState.lastX, touchState.lastY, false)
 }
 
 function onWindowTouchMove(event) {
@@ -214,24 +253,39 @@ function onWindowTouchMove(event) {
   }
 
   event.preventDefault()
-  if (touchState.ghost) {
-    touchState.ghost.style.transform = `translate3d(${touch.clientX - touchState.offsetX}px, ${touch.clientY - touchState.offsetY}px, 0) scale(1.03)`
+  // 合并到同一帧更新，避免 120Hz 触控屏每帧重复回流导致卡顿
+  if (!touchMoveFrame) {
+    touchMoveFrame = requestAnimationFrame(flushTouchMove)
   }
-  updateTouchTarget(touch.clientX, touch.clientY)
 }
 
-function updateTouchTarget(clientX, clientY) {
+function updateTouchTarget(clientX, clientY, force = false) {
   if (!touchState?.active) return
+  if (!force && Math.abs(clientX - lastHitX) < 4 && Math.abs(clientY - lastHitY) < 4) {
+    return
+  }
+  lastHitX = clientX
+  lastHitY = clientY
+
   const elements = document.elementsFromPoint(clientX, clientY)
   let hitCard = null
   let hitGrid = null
+  let hitPlaceholder = false
+  let hitSelf = false
 
   for (const el of elements) {
     if (touchState.ghost && (el === touchState.ghost || touchState.ghost.contains(el))) continue
+    if (!hitPlaceholder && el.closest?.('.card-drop-placeholder')) {
+      hitPlaceholder = true
+    }
     if (!hitCard) {
       const cardEl = el.closest?.('.nav-card[data-card-id]')
-      if (cardEl && cardEl.dataset.cardId !== touchState.card.id) {
-        hitCard = cardEl
+      if (cardEl) {
+        if (cardEl.dataset.cardId === touchState.card.id) {
+          hitSelf = true
+        } else {
+          hitCard = cardEl
+        }
       }
     }
     if (!hitGrid) {
@@ -241,30 +295,42 @@ function updateTouchTarget(clientX, clientY) {
     if (hitCard && hitGrid) break
   }
 
+  // 手指停留在当前占位符或原卡片上时保持落点稳定，防止占位符重排引起的反复闪烁振荡
+  if (hitPlaceholder || hitSelf) return
+
   if (hitCard) {
     const rect = hitCard.getBoundingClientRect()
     const grid = hitCard.parentElement
-    const columnCount = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1
+    const columnCount = getGridColumnCount(grid)
     const after = columnCount === 1
       ? clientY > rect.top + rect.height / 2
       : clientX > rect.left + rect.width / 2
-    touchPreview.groupId = hitCard.dataset.groupId || hitGrid?.dataset.groupId || ''
-    touchPreview.cardId = hitCard.dataset.cardId || ''
-    touchPreview.position = after ? 'after' : 'before'
-    touchPreview.atEnd = false
+    setTouchPreview(
+      hitCard.dataset.groupId || hitGrid?.dataset.groupId || '',
+      hitCard.dataset.cardId || '',
+      after ? 'after' : 'before',
+      false
+    )
     return
   }
 
   if (hitGrid) {
-    touchPreview.groupId = hitGrid.dataset.groupId || ''
-    touchPreview.cardId = ''
-    touchPreview.atEnd = true
+    // 仅在空分组或手指确实位于最后一张卡片之后/下方时落到末尾，经过卡片缝隙时保持当前落点不跳动
+    const cards = Array.from(hitGrid.querySelectorAll('.nav-card[data-card-id]'))
+      .filter(el => el.dataset.cardId !== touchState.card.id)
+    if (cards.length === 0) {
+      setTouchPreview(hitGrid.dataset.groupId || '', '', 'before', true)
+      return
+    }
+    const lastRect = cards[cards.length - 1].getBoundingClientRect()
+    const pastLast = clientY > lastRect.bottom || (clientY >= lastRect.top && clientX > lastRect.right)
+    if (pastLast) {
+      setTouchPreview(hitGrid.dataset.groupId || '', '', 'before', true)
+    }
     return
   }
 
-  touchPreview.groupId = ''
-  touchPreview.cardId = ''
-  touchPreview.atEnd = false
+  setTouchPreview('', '', 'before', false)
 }
 
 function startAutoScroll() {
@@ -281,7 +347,7 @@ function startAutoScroll() {
     }
     if (delta !== 0) {
       window.scrollBy(0, delta)
-      updateTouchTarget(touchState.lastX, touchState.lastY)
+      updateTouchTarget(touchState.lastX, touchState.lastY, true)
     }
     autoScrollFrame = requestAnimationFrame(step)
   }
@@ -303,6 +369,8 @@ function cleanupTouchDrag(commitDrop) {
   }
   cancelAnimationFrame(autoScrollFrame)
   autoScrollFrame = 0
+  cancelAnimationFrame(touchMoveFrame)
+  touchMoveFrame = 0
   window.removeEventListener('touchmove', onWindowTouchMove)
   window.removeEventListener('touchend', onWindowTouchEnd)
   window.removeEventListener('touchcancel', onWindowTouchCancel)
@@ -1069,11 +1137,16 @@ async function controlDocker(card, action) {
   position: fixed !important;
   z-index: 9999 !important;
   margin: 0 !important;
-  opacity: .92 !important;
+  opacity: .96 !important;
   pointer-events: none !important;
+  transition: none !important;
   animation: none !important;
-  box-shadow: 0 22px 54px rgba(0, 0, 0, .38), 0 0 0 1px rgba(var(--v-theme-primary), .55) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(var(--v-theme-surface), .96) !important;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .32), 0 0 0 1px rgba(var(--v-theme-primary), .55) !important;
   will-change: transform;
+  contain: layout style paint;
 }
 .editing-grid .nav-card:nth-child(2n) { animation-direction: alternate-reverse; animation-delay: -.09s; }
 .editing-grid .nav-card.dragging { animation: none; transform: none; }
