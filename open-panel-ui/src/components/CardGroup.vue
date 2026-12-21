@@ -59,13 +59,92 @@ function isAfterPlaceholder(cardId) {
     (touchPreview.active && touchPreview.groupId === props.group.id && touchPreview.cardId === cardId && touchPreview.position === 'after')
 }
 
+// --- 触控长按弹出卡片菜单（非编辑模式，适配 iOS/Android 触屏设备） ---
+const LONG_PRESS_DELAY = 480
+const LONG_PRESS_MOVE_THRESHOLD = 10
+let longPressTimer = null
+let longPressState = null
+let suppressClickUntil = 0
+let lastLongPressAt = 0
+
+function clearLongPressMenu() {
+  if (longPressTimer) {
+    clearTimeout(longPressTimer)
+    longPressTimer = null
+  }
+  window.removeEventListener('touchmove', onLongPressTouchMove)
+  window.removeEventListener('touchend', onLongPressTouchEnd)
+  window.removeEventListener('touchcancel', onLongPressTouchEnd)
+  window.removeEventListener('scroll', clearLongPressMenu, true)
+  longPressState = null
+}
+
+function startLongPressMenu(event, card) {
+  if (props.editing || event.touches.length !== 1) return
+  if (event.target?.closest?.('.docker-actions, .docker-menu, .card-remove, button')) return
+
+  const touch = event.touches[0]
+  clearLongPressMenu()
+  longPressState = {
+    card,
+    startX: touch.clientX,
+    startY: touch.clientY,
+    lastX: touch.clientX,
+    lastY: touch.clientY
+  }
+
+  window.addEventListener('touchmove', onLongPressTouchMove, { passive: true })
+  window.addEventListener('touchend', onLongPressTouchEnd, { passive: true })
+  window.addEventListener('touchcancel', onLongPressTouchEnd, { passive: true })
+  window.addEventListener('scroll', clearLongPressMenu, { passive: true, capture: true })
+
+  longPressTimer = setTimeout(() => {
+    if (!longPressState || props.editing) {
+      clearLongPressMenu()
+      return
+    }
+    const { card: targetCard, lastX, lastY } = longPressState
+    const now = Date.now()
+    lastLongPressAt = now
+    // 阻止松手后浏览器合成的 click 误打开链接
+    suppressClickUntil = now + 700
+    clearLongPressMenu()
+    navigator.vibrate?.(15)
+    openContextMenuAt(lastX, lastY, targetCard)
+  }, LONG_PRESS_DELAY)
+}
+
+function onLongPressTouchMove(event) {
+  if (!longPressState) return
+  if (event.touches.length !== 1) {
+    clearLongPressMenu()
+    return
+  }
+  const touch = event.touches[0]
+  longPressState.lastX = touch.clientX
+  longPressState.lastY = touch.clientY
+  const dx = Math.abs(touch.clientX - longPressState.startX)
+  const dy = Math.abs(touch.clientY - longPressState.startY)
+  if (dx > LONG_PRESS_MOVE_THRESHOLD || dy > LONG_PRESS_MOVE_THRESHOLD) {
+    clearLongPressMenu()
+  }
+}
+
+function onLongPressTouchEnd() {
+  clearLongPressMenu()
+}
+
 // --- 触控拖拽排序（支持同组与跨分组、长按防误触、边缘自动滚动） ---
 let touchTimer = null
 let touchState = null
 let autoScrollFrame = 0
 
 function onCardTouchStart(event, card) {
-  if (!props.editing || event.touches.length !== 1) return
+  if (!props.editing) {
+    startLongPressMenu(event, card)
+    return
+  }
+  if (event.touches.length !== 1) return
   if (event.target?.closest?.('.card-remove')) return
   const touch = event.touches[0]
   const cardEl = event.currentTarget
@@ -255,7 +334,17 @@ function cleanupTouchDrag(commitDrop) {
   }
 }
 
-onBeforeUnmount(() => cleanupTouchDrag(false))
+onBeforeUnmount(() => {
+  clearLongPressMenu()
+  cleanupTouchDrag(false)
+})
+
+watch(() => props.editing, value => {
+  if (value) {
+    clearLongPressMenu()
+    contextMenuOpen.value = false
+  }
+})
 
 watch(() => props.draggedCardId, value => {
   if (!value) clearDropPreview()
@@ -339,15 +428,26 @@ function meterTone(percent) {
 }
 
 function handleCardClick(card) {
+  if (Date.now() < suppressClickUntil) {
+    suppressClickUntil = 0
+    return
+  }
   if (!props.editing) open(card)
+}
+
+function openContextMenuAt(x, y, card) {
+  if (props.editing) return
+  contextMenuOpen.value = false
+  contextMenuCard.value = card
+  contextMenuTarget.value = [x, y]
+  requestAnimationFrame(() => { contextMenuOpen.value = true })
 }
 
 function showContextMenu(event, card) {
   if (props.editing) return
-  contextMenuOpen.value = false
-  contextMenuCard.value = card
-  contextMenuTarget.value = [event.clientX, event.clientY]
-  requestAnimationFrame(() => { contextMenuOpen.value = true })
+  // 刚由触屏长按弹出菜单时，忽略紧随其后的原生 contextmenu 防止闪烁重开
+  if (Date.now() - lastLongPressAt < 650) return
+  openContextMenuAt(event.clientX, event.clientY, card)
 }
 
 function startDrag(event, card) {
@@ -824,6 +924,7 @@ async function controlDocker(card, action) {
   text-align: left;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   backdrop-filter: blur(20px) saturate(165%);
   transition: transform .24s cubic-bezier(.22, 1, .36, 1), border-color .22s ease, box-shadow .24s ease, background-color .22s ease;
 }
@@ -1017,7 +1118,7 @@ async function controlDocker(card, action) {
   background: rgba(var(--v-theme-on-surface), .12);
   color: rgba(var(--v-theme-on-surface), .96);
 }
-.card-icon img { width: 30px; height: 30px; object-fit: contain; }
+.card-icon img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; -webkit-touch-callout: none; }
 .card-icon.frameless { overflow: visible; border-color: transparent; background: transparent; color: currentColor; box-shadow: none; }
 .nav-card:hover:not(.not-clickable) .card-icon.frameless { box-shadow: none; }
 .card-icon.frameless img { width: 48px; height: 48px; border-radius: 22%; }
@@ -1081,6 +1182,7 @@ async function controlDocker(card, action) {
   box-shadow: 0 16px 42px rgba(10,16,14,.22);
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   backdrop-filter: blur(22px) saturate(160%);
 }
 .context-menu-heading { display: flex; min-width: 0; align-items: center; gap: 9px; padding: 6px 8px 9px; }
