@@ -16,9 +16,22 @@ export default defineConfig({
             manifest: false,
             includeAssets: ['icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'assets/default-wallpaper.webp'],
             workbox: {
-                navigateFallback: 'index.html',
-                navigateFallbackDenylist: [/\/api\//],
+                cleanupOutdatedCaches: true,
+                clientsClaim: true,
+                skipWaiting: true,
+                // 不预缓存 index.html，避免升级后旧 SW 用缓存优先返回旧 HTML 导致资源 404 白屏
+                globPatterns: ['assets/*.{js,css,woff2}'],
+                navigateFallback: null,
                 runtimeCaching: [
+                    {
+                        urlPattern: ({request, url}) => request.mode === 'navigate' && !url.pathname.startsWith('/api/'),
+                        handler: 'NetworkFirst',
+                        options: {
+                            cacheName: 'open-panel-pages',
+                            networkTimeoutSeconds: 4,
+                            expiration: {maxEntries: 4, maxAgeSeconds: 86400}
+                        }
+                    },
                     {
                         urlPattern: /\/api\/public\/panel/,
                         handler: 'NetworkFirst',

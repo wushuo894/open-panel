@@ -107,7 +107,7 @@ func TestEndToEndHTTPFlow(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/settings", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	h.ServeHTTP(rec, req)
-	if rec.Code != 200 || rec.Header().Get("Content-Encoding") != "gzip" {
-		t.Fatalf("expected gzip SPA fallback, got code=%d enc=%q", rec.Code, rec.Header().Get("Content-Encoding"))
+	if rec.Code != 200 || rec.Header().Get("Content-Encoding") != "gzip" || rec.Header().Get("Cache-Control") != "no-cache, no-store, must-revalidate" {
+		t.Fatalf("expected gzip SPA fallback with no-store, got code=%d enc=%q cc=%q", rec.Code, rec.Header().Get("Content-Encoding"), rec.Header().Get("Cache-Control"))
 	}
 }

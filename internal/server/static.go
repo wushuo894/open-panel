@@ -73,10 +73,10 @@ func serveEmbeddedFile(w http.ResponseWriter, r *http.Request, fsys fs.FS, rel s
 		w.Header().Set("Content-Encoding", encoding)
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
-	if strings.HasPrefix(rel, "assets/") {
+	if strings.HasPrefix(rel, "assets/") && rel != "assets/default-wallpaper.webp" {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else if rel == "index.html" || rel == "sw.js" {
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	}
 
 	if rs, ok := f.(io.ReadSeeker); ok {
